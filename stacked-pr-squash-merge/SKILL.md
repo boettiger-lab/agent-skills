@@ -9,7 +9,7 @@ description: >
   or after pushing a late commit to an already-open PR.
 metadata:
   author: boettiger-lab
-  version: "1.1"
+  version: "1.2"
 ---
 
 # Merging stacked / dependent PRs (the squash-drop gotcha)
@@ -30,39 +30,15 @@ deleted on merge whether or not you pass `--delete-branch`.
 
 ## Safe procedure
 
-1. **Prefer not to stack.** Rebase each branch directly onto `main` and open
-   independent PRs. Independent PRs squash-merge in any order without interaction.
+1. **Prefer not to stack.** Branch each PR from `main`; independent PRs merge in any order.
+2. **If PRs are stacked, merge bottom-up.** Retarget the dependent PR first
+   (`gh pr edit <B> --base main`), then merge PR-A, then rebase PR-B onto the new `main`,
+   dropping PR-A's commits.
+3. **Before merging a PR you just pushed to,** check its head has the commit
+   (`gh pr view <n> --json commits`).
+4. **After every squash-merge, check `main`** (`git fetch -q && git show origin/main:<file>`)
+   for the change, even when the cluster already shows it. If a commit was dropped, land it
+   in a small follow-up PR.
 
-2. **If PRs are stacked, merge bottom-up, one at a time.** Before merging or
-   deleting the base (PR-A), **retarget the dependent PR to `main` first**:
-   ```bash
-   gh pr edit <B> --base main      # retarget BEFORE deleting PR-A's branch
-   ```
-   Confirm the retarget, *then* merge PR-A. Then rebase PR-B onto the new `main` so its
-   diff shows only its own changes.
-
-3. **Fold late edits into one commit.** If you push a new commit to an
-   already-open PR just before merging, either squash locally first or re-verify
-   the PR head includes it (`gh pr view <n> --json commits`) before merging.
-
-4. **Verify `main` after every squash-merge.** Don't trust the green "Merged".
-   Confirm the merged branch actually landed *all* intended changes:
-   ```bash
-   git fetch origin -q
-   git show origin/main:path/to/file | grep <the-change>
-   ```
-   Do this even when a deploy/cluster already shows the change — you may have
-   applied from a local tree that had commits the squash dropped.
-
-## Recovery
-
-- **Dependent PR ballooned or closed:** reopen it if needed, `gh pr edit <B> --base main`,
-  rebase onto `main` (dropping PR-A's commits), and push.
-- **Commits dropped from a squash:** land them via a small follow-up PR (a
-  "reconcile main" PR) rather than re-opening the merged one.
-
-## Incident
-
-On 2026-07-06 two of twelve squash-merges in a fleet model-config roll captured only the
-first of two commits. `main` kept the old default while the pods served the new one, and
-only a manual `git show origin/main` sweep found the second case.
+On 2026-07-06 two of twelve squash-merges in a fleet roll lost their second commit, and only
+a manual sweep of `main` found both.
