@@ -1,6 +1,6 @@
 ---
 name: pod-resources
-description: Read the CPUs, memory and fast disk actually available to this container. `nproc` prints 1 here because OMP_NUM_THREADS=1, which is wrong; never use it. Use whenever you count cores, before sizing any multiprocessing pool, parallel sweep, make -j, or large in-memory job, and before blaming slowness on CPU contention (check `top` for idle CPU first). Allocations change, so never rely on remembered core or RAM numbers; query the cgroup each time. Also use before any I/O-heavy work (clones, builds, large downloads, scratch files, many git worktrees) and before writing anything that queues or waits on cluster work (use cluster Jobs or Armada, not a local polling loop): /home/jovyan is JuiceFS, slow and error-prone under load, while /tmp and the rest of the root filesystem are fast local disk.
+description: Read the CPUs and memory actually available to this container, and know which disk is fast. `nproc` prints 1 here because OMP_NUM_THREADS=1; never use it. Use before sizing any multiprocessing pool, parallel sweep, make -j, large in-memory job or several parallel subagents; before blaming slowness on CPU contention; before I/O-heavy work (clones, builds, downloads, many worktrees), since /home/jovyan is slow JuiceFS and /tmp is fast local disk; and before writing anything that queues or waits on cluster work.
 ---
 
 # Sizing parallel work to the container
@@ -29,7 +29,7 @@ workers = safe_workers(mb_per_worker=250, headroom_mb=3000)
 - `nproc` honours `OMP_NUM_THREADS` and can report 1 on a many-core pod. Use the script (CPU affinity, capped by `/sys/fs/cgroup/cpu.max`).
 - Keep `OMP_NUM_THREADS=1` inside workers, so each process uses one thread.
 - Estimate per-worker memory from one run (peak RSS), then add headroom: other processes share the limit.
-- Exceeding `memory.max` gets the pod OOM-killed. Re-check before each large launch, because other work may have started.
+- Exceeding `memory.max` gets the pod OOM-killed, and the limit is shared by every Claude session and kernel in the pod. Re-check before each large launch or before starting several subagents at once. `/sys/fs/cgroup/memory.peak` and the `oom_kill` count in `memory.events` show whether the pod has come close.
 - Never `pkill -f` a pattern that also matches your own shell command line; kill by PID.
 
 ## Disk: home is JuiceFS, everything else is local

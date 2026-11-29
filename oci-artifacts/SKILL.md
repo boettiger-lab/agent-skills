@@ -34,14 +34,9 @@ Bad fit (reach for a bucket or GitHub Releases instead):
 
 ## Why not git-lfs
 
-LFS *looks* like the obvious answer and isn't:
-
-- **Not free at scale.** GitHub's free tier is 1GB storage / 1GB bandwidth per month; a single large checkpoint blows past it. Every fresh clone draws from the bandwidth pool.
-- **Breaks forks and open-source workflows.** Forked repos don't inherit the parent's LFS quota; contributors routinely hit "this repository is over its data quota."
-- **Overloads git semantics.** Easy to `git add` a big file *before* activating lfs, which means the blob lands in history. Fixing requires rewriting history — hostile if your repo policy blocks force-push.
-- **One-tool-for-two-jobs.** You now have "the file" and "the pointer to the file" both moving through git. OCI artifacts keep code and data cleanly separated while still versioning both.
-
-If the file is small enough to commit directly (a few MB, rarely changes), just commit it. Everything else: OCI artifact.
+GitHub's free LFS quota is 1 GB of storage and bandwidth a month, forks do not inherit it,
+and a file added before LFS is enabled lands in history for good. Commit small files that
+rarely change directly; use an OCI artifact for the rest.
 
 ## How
 
@@ -50,7 +45,7 @@ If the file is small enough to commit directly (a few MB, rarely changes), just 
 ```bash
 # see github.com/oras-project/oras/releases for current version
 curl -sSL -o /tmp/oras.tar.gz \
-  https://github.com/oras-project/oras/releases/download/v1.2.2/oras_1.2.2_linux_amd64.tar.gz
+  https://github.com/oras-project/oras/releases/download/v1.4.0/oras_1.4.0_linux_amd64.tar.gz
 tar -xzf /tmp/oras.tar.gz -C ~/.local/bin/ oras
 chmod +x ~/.local/bin/oras
 ```
@@ -124,15 +119,12 @@ The nice property: given `sha256:<digest>` for a public blob, `curl` gets you th
 
 The limit: addressing is **not globally content-addressable**. You still need the `<org>/<pkg>` prefix in the URL to resolve a digest, unlike IPFS/content-addressed networks where the hash alone is sufficient. Blobs are deduplicated *within* a package, not across the registry. Plan your package boundaries accordingly.
 
-## Browser embedding — workarounds
+## Browser embedding
 
-Browsers won't send custom `Authorization` headers for `<img>`, `<video>`, CSS `background-image`, or `<link>`. Bare ghcr blob URLs return 401 from a page. Three viable patterns:
-
-1. **Bake into deploy.** CI step `oras pull`s the artifact into the site root; HTML uses plain relative paths. Simple; adds a CI step and re-downloads per deploy.
-2. **JS loader.** A script `fetch()`es the blob with the `QQ==` header, wraps with `URL.createObjectURL()`, and swaps into `src`. Keeps the repo self-contained; adds first-paint delay; doesn't cleanly handle CSS backgrounds without extra plumbing.
-3. **Redirect proxy.** A small Cloudflare Worker (or similar) at a stable URL that adds the header server-side. Best UX for embeds; adds infrastructure to own.
-
-None are ideal. **If browser embedding is the primary workload, use a bucket** (S3, NRP Ceph, etc.) — buckets serve plain HTTP without headers and integrate with CDNs.
+Browsers do not send an `Authorization` header for `<img>`, `<video>` or CSS backgrounds, so
+bare ghcr blob URLs return 401 in a page. Either pull the artifact into the site at deploy
+time, fetch it in JavaScript with the `QQ==` header, or put a small proxy in front. If
+browser embedding is the main use, use a bucket instead.
 
 ## When to reach for something else
 
@@ -147,8 +139,6 @@ None are ideal. **If browser embedding is the primary workload, use a bucket** (
 
 ## Common mistakes
 
-- Forgetting the `org.opencontainers.image.source` annotation on push. Without it, the package isn't linked to the repo and can't inherit visibility.
-- Expecting `<img src="https://ghcr.io/...">` to work in HTML. It won't; use one of the workarounds or a bucket.
-- Assuming public visibility is API-settable. It isn't; one-time manual flip per package.
-- Using `:latest` in reproducibility recipes. Pin by digest (`@sha256:...`) or an immutable tag convention.
-- Pushing many unrelated files under one package. Prefer one package per logical artifact family so dedup, versioning, and access inheritance stay meaningful.
+- Forgetting the `org.opencontainers.image.source` annotation, so the package cannot inherit
+  the repo's visibility.
+- Using `:latest` in reproducibility recipes instead of a digest.
