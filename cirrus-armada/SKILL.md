@@ -17,7 +17,7 @@ description: Running batch jobs on the lab's cirrus cluster through its Armada q
 Always write `armadactl -c cirrus ...`. A bare `armadactl` goes to NRP. Name the cluster in every message about Armada.
 
 The user may have access to both. This skill covers only cirrus. For work on NRP's Armada, read the
-`nrp-kubernetes` skill (its "Armada on NRP" section: the usage policy applies to every Armada pod, and
+`nrp-kubernetes` skill (its `references/armada.md`: the usage policy applies to every Armada pod, and
 preempted jobs are not rescheduled) and the `armada-pipeline` and `pod-preemption` skills in
 boettiger-lab/data-workflows. Choose cirrus for long single jobs that cannot meet NRP's usage policy, and
 NRP for large fan-outs of short units.
