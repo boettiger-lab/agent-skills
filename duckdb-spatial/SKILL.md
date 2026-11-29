@@ -1,10 +1,10 @@
 ---
 name: duckdb-spatial
-description: "Critical gotchas for DuckDB spatial extension: the ST_Read() vs read_parquet() distinction, vendored GDAL limitations, S3 secret configuration for non-AWS endpoints, and URL style rules. Use when working with geospatial data in DuckDB, especially with remote files on S3 or HTTPS, or when hitting errors with ST_Read() and Parquet files."
+description: "Use when reading or writing geospatial data with DuckDB, especially remote files on S3 or HTTPS: choosing between ST_Read() and read_parquet(), hitting errors with ST_Read() on Parquet or s3:// paths, configuring S3 secrets for NRP or other non-AWS endpoints, or reading buckets on several endpoints in one session."
 license: Apache-2.0
 metadata:
   author: boettiger-lab
-  version: "1.0"
+  version: "1.1"
 ---
 
 # DuckDB Spatial: Gotchas and Non-Obvious Behavior
@@ -39,20 +39,15 @@ SELECT * FROM ST_Read('/vsis3/bucket/path/data.gpkg', layer='MyLayer');
 - **Read GeoParquet** — vendored GDAL lacks Arrow/Parquet libraries; `ST_Read('file.parquet')` will error
 - **Write to S3** — vendored GDAL cannot write to `/vsis3/`; use DuckDB's native `COPY ... TO 's3://...'` instead
 
-## read_parquet(): GeoParquet Requires spatial Extension Loaded
+## read_parquet(): GeoParquet
 
-The `spatial` extension must be loaded for DuckDB to recognize WKB geometry blobs in Parquet:
+`read_parquet()` reads GeoParquet geometry as a `GEOMETRY` column on current DuckDB (2.0 and
+later), and spatial functions autoload the extension. Older versions needed `LOAD spatial`
+first, or geometry came back as a WKB blob.
 
 ```sql
-INSTALL spatial;
-LOAD spatial;
-
--- Then read_parquet() will correctly interpret the geometry column
-SELECT * FROM read_parquet('s3://public-padus/padus-4-1/fee.parquet') LIMIT 10;
-SELECT * FROM read_parquet('https://s3-west.nrp-nautilus.io/public-padus/padus-4-1/fee.parquet');
+SELECT * FROM read_parquet('https://s3-west.nrp-nautilus.io/public-padus/padus-4-1/fee.parquet') LIMIT 10;
 ```
-
-Without `LOAD spatial`, geometry columns appear as raw binary blobs.
 
 ## S3 Secrets for Non-AWS Endpoints
 
@@ -80,7 +75,7 @@ CREATE SECRET nrp_private (
 
 `URL_STYLE 'path'` is required for Ceph/MinIO; the default `vhost` style will fail.
 
-For NRP Nautilus specifically, the correct endpoint depends on whether you are inside a k8s pod or not — see the `nrp-s3` skill for endpoint values and SSL settings.
+Inside an NRP pod, use the internal endpoint with `USE_SSL false`; see the `nrp-s3` skill.
 
 ## Accessing Multiple S3 Endpoints Simultaneously
 
@@ -117,11 +112,3 @@ FROM which_secret('s3://my-nrp-bucket/file.parquet', 's3');
 ```
 
 Without scopes, if two secrets exist for the same type, DuckDB's selection is ambiguous and one endpoint's credentials will silently be sent to the wrong endpoint.
-
-## Common Pitfalls
-
-1. **`s3://` passed to `ST_Read()`** — `ST_Read()` is GDAL-based; it requires `/vsicurl/` or `/vsis3/`, not `s3://`.
-2. **`/vsicurl/` passed to `read_parquet()`** — Native reader uses `s3://` or `https://`, not GDAL prefixes.
-3. **`ST_Read('file.parquet')`** — Vendored GDAL cannot read Parquet. Use `read_parquet()` with spatial extension loaded.
-4. **Missing S3 secret for custom endpoint** — Omitting a secret causes silent routing to AWS. Always create a secret with the correct endpoint and `URL_STYLE 'path'` for non-AWS S3.
-5. **Writing to `/vsis3/` from DuckDB** — Use `COPY ... TO 's3://...'` with a configured secret; vendored GDAL write to S3 does not work.

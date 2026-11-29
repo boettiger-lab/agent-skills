@@ -1,43 +1,31 @@
 ---
 name: python-env
 description: >-
-  Never install into or run the system Python. Consult BEFORE `pip install`, before
-  running a Python script or module, and before choosing an interpreter: prefer an
-  existing project venv, then a container image, then a project-local venv you create.
-  Triggers on: pip install, python3 script.py, python -m, venv, virtualenv, uv,
-  conda, "which python", ModuleNotFoundError, externally-managed-environment.
+  Which Python interpreter and environment to use. Consult BEFORE `pip install`, before
+  running a Python script or module, and before choosing an interpreter. Triggers on:
+  pip install, python3 script.py, python -m, venv, virtualenv, uv, conda, "which python",
+  ModuleNotFoundError, externally-managed-environment.
 license: Apache-2.0
 metadata:
   author: boettiger-lab
-  version: "1.0"
+  version: "2.0"
 ---
 
-# Python Environment
+# Python environment
 
-**Never use system Python directly.** Do not `pip install` into the system environment.
+Never install into the operating system's Python (`/usr/bin/python3`), and never use
+`sudo pip`. Choose an environment in this order:
 
-## Preferred approaches (in order)
-
-1. **Local venv** — Check for a `.venv/` or `venv/` in the current working directory. If one exists, activate it before running Python:
+1. **The project's own venv.** If the repo has `.venv/` or `venv/`, use it
+   (`source .venv/bin/activate`, or `uv run`).
+2. **The image's venv in the Jupyter pod.** Here `python3` is `/opt/venv/bin/python3`, a
+   writable venv owned by the user, so `pip install` into it is fine for exploratory work.
+   A package a project depends on belongs in that project's requirements instead.
+3. **A new project venv** when the project needs its own dependencies:
    ```bash
-   source .venv/bin/activate  # or venv/bin/activate
+   uv venv .venv && source .venv/bin/activate && uv pip install -r requirements.txt
    ```
 
-2. **Docker** — If no local venv exists, use a container:
-   - `ghcr.io/boettiger-lab/datasets:latest` — DuckDB, GDAL, geopandas, h3, rasterio, pyarrow, and other geospatial/data tooling
-   - `ghcr.io/rocker-org/ml:latest` — R + Python ML stack (torch, scikit-learn, etc.)
-
-   Always pull the latest image before running:
-   ```bash
-   docker pull ghcr.io/boettiger-lab/datasets:latest
-   ```
-
-   Example:
-   ```bash
-   docker run --rm -v "$(pwd):/work" -w /work ghcr.io/boettiger-lab/datasets:latest python3 script.py
-   ```
-
-3. **Create a venv** — If neither option above fits, create a project-local venv:
-   ```bash
-   python3 -m venv .venv && source .venv/bin/activate && pip install ...
-   ```
+On a machine without `/opt/venv` (a laptop), skip step 2. Docker images such as
+`ghcr.io/boettiger-lab/datasets:latest` are an option there; Docker is not available in the
+Jupyter pod.

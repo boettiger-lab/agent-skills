@@ -25,12 +25,9 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y texlive-xetex texlive-lat
   texlive-latex-extra texlive-fonts-recommended lmodern
 ```
 
-Quarto is also available (`/usr/lib/rstudio-server/bin/quarto`) if executable chunks are a better fit. Plain pandoc is the default.
+Quarto is also on the `PATH` if executable chunks are a better fit. Plain pandoc is the default.
 
 ## Data from the MCP servers
 
-To keep the analysis reproducible outside a chat session, call the MCP server from a script rather than pasting tool results into the report. Use JSON-RPC over HTTP: `initialize`, then `tools/call` with `query`. The server returns markdown tables previewed at about 50 rows. For larger results, pack them into one cell (`string_agg(concat_ws(',', ...), ';')`) and unpack them in the script. A working client is at `~/boettiger-lab/oneill2026-replication/mcp_query.py`.
+To keep the analysis reproducible outside a chat session, call the MCP server from a script rather than pasting tool results into the report. Use JSON-RPC over HTTP: `initialize`, then `tools/call` with `query`. The server returns markdown tables previewed at about 50 rows. For larger results, pack them into one cell (`string_agg(concat_ws(',', ...), ';')`) and unpack them in the script. A working client is at `~/boettiger-lab/oneill2026-replication/mcp_query.py`. The shared `duckdb-mcp.nrp-nautilus.io` requires a bearer token (since 2026-11-07); ask Carl for one, keep it in an environment variable, and never print it.
 
-## Disclosure
-
-Do not credit Claude as an author. Follow the `disclose-tool-use` skill.

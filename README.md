@@ -17,8 +17,14 @@ hold everywhere, that no single repo would own, and that go stale slowly:
 | Skill | Why global |
 |-------|------------|
 | `disclose-tool-use` | Authorship policy: Claude is a tool, never credited; disclose in `DISCLOSURE.md`. Applies to every repo. |
-| `k8s-never-force-delete` | Destructive-action guard. Wanted wherever a cluster is reachable. |
-| `python-env` | "Never install into system Python." True everywhere; 30 lines. |
+| `external-issue-templates` | Check a foreign repo's issue templates before filing there. Applies to every repo. |
+| `stacked-pr-squash-merge` | Merging stacked or dependent PRs without losing commits. |
+| `python-env` | Which interpreter and venv to use; never the system Python. |
+| `pod-resources` | Real CPUs, memory and fast disk in the Jupyter pod; `nproc` lies. |
+| `jupyter-preview-links` | Links and text Carl's tmux-in-Jupyter terminal can use. |
+
+Where you write for Carl, also install `writing-voice`, `reproducible-reports` and
+`html-figures`.
 
 **Per repo, in `<repo>/.claude/skills/` — everything else.** Domain knowledge
 belongs beside the code it describes, where it is version-matched, reviewed in
@@ -27,8 +33,8 @@ in that repo:
 
 ```bash
 mkdir -p .claude/skills
-cp -r /path/to/agent-skills/cng-datasets .claude/skills/
-git add .claude/skills && git commit -m "Add cng-datasets skill to the repo"
+cp -r /path/to/agent-skills/duckdb-spatial .claude/skills/
+git add .claude/skills && git commit -m "Add duckdb-spatial skill to the repo"
 ```
 
 The path matters: **`.claude/skills/<name>/SKILL.md`**. A bare `skills/` at the
@@ -43,7 +49,7 @@ that is not repo-specific.
 We ran a full week of work on `boettiger-lab/datasets` — CLI changes, k8s
 workflow generators, Armada, GDAL, DuckDB, H3 — with none of the domain skills
 installed, and did not miss them: `AGENTS.md`, `docs/` and the issue threads
-carried it, and carried it *current*, while the `cng-datasets` skill here had
+carried it, and carried it *current*, while the `cng-datasets` skill here (since deleted) had
 drifted five months behind the CLI. Knowledge duplicated away from the code
 goes stale in exactly the way the code does not.
 
@@ -52,7 +58,8 @@ goes stale in exactly the way the code does not.
 ```bash
 mkdir -p ~/.claude/skills
 git clone https://github.com/boettiger-lab/agent-skills /tmp/agent-skills
-for s in disclose-tool-use k8s-never-force-delete python-env; do
+for s in disclose-tool-use external-issue-templates stacked-pr-squash-merge \
+         python-env pod-resources jupyter-preview-links; do
   cp -r /tmp/agent-skills/$s ~/.claude/skills/
 done
 ```
@@ -92,22 +99,9 @@ symlink the skills dir, e.g.
 
 ## The library
 
-Rule-shaped, install globally:
-
-| Skill | For |
-|-------|-----|
-| `disclose-tool-use` | Claude is a tool, never an author or co-author; disclose use in `DISCLOSURE.md` |
-| `pod-resources` | Read the container's real CPU and memory before sizing parallel work |
-| `stacked-pr-squash-merge` | Merging stacked or dependent PRs without losing commits |
-| `k8s-never-force-delete` | Never force-delete; diagnose stuck resources instead |
-| `python-env` | Never install into or run the system Python |
-| `jupyter-preview-links` | Give Carl previews and links as full literal URLs his JupyterHub terminal can click |
-
-Cross-repo, install globally only if you route between repos often:
-
-| Skill | For |
-|-------|-----|
-| `boettiger-lab-stack` | Which repo owns which piece of the data → STAC → MCP → agent chain |
+Install globally (see the table above):
+`disclose-tool-use`, `external-issue-templates`, `stacked-pr-squash-merge`, `python-env`,
+`pod-resources`, `jupyter-preview-links`.
 
 Carl's writing and figure conventions, install globally where you write for him:
 
@@ -117,21 +111,23 @@ Carl's writing and figure conventions, install globally where you write for him:
 | `reproducible-reports` | Reports as pandoc + LaTeX PDF from markdown, scripts in the repo |
 | `html-figures` | Conceptual figures authored in HTML/CSS and rendered to PNG and PDF |
 
-Domain knowledge — copy into the repo it serves:
+Domain knowledge, copy into the repo it serves:
 
 | Skill | Belongs with |
 |-------|--------------|
-| `cng-datasets` | `datasets` / `data-workflows` |
-| `duckdb-spatial` | any repo querying spatial parquet |
-| `gdal-spatial` | `datasets`, `data-workflows` |
 | `nrp-kubernetes` | any repo running jobs or deployments on Nautilus; the lab's practice layered on NRP's official skills (below) |
-| `nrp-s3` | any repo writing to Ceph S3 |
-| `cirrus-armada` | any repo running batch jobs on the lab's cirrus cluster (Armada queue, nodes, MinIO) |
+| `nrp-s3` | any repo reading or writing NRP Ceph S3 |
+| `duckdb-spatial` | any repo querying spatial parquet |
+| `gdal-spatial` | any repo converting geospatial formats |
+| `stac-navigation` | `data-workflows`, `geo-query` |
 | `jupyterhub-user-config` | `k8s`, `nautilus` and the rocker images: per-user hub settings such as git identity |
-| `stac-navigation` | `data-workflows`, `mcp-data-server` |
-| `oci-artifacts` | whichever repo ships large artifacts |
-| `github-app-auth` | wherever the bot account pushes |
+| `cirrus-armada` | the lab's cirrus cluster (to move into the `k8s` repo) |
+| `github-app-auth` | the bot account (to move into `gh-agent-auth`) |
 | `github-rulesets` | wherever branch protection is applied |
+| `oci-artifacts` | whichever repo ships large artifacts |
+
+Data pipelines (`datasets`, `data-workflows`) and the app fleet (`glen-ops`) document
+themselves in their own `AGENTS.md` and `.claude/skills/`; this library does not duplicate them.
 
 ## NRP's official skills
 

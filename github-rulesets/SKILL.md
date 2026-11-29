@@ -1,11 +1,11 @@
 ---
 name: github-rulesets
-description: "Apply preferred branch-protection rulesets and squash-merge-only settings to GitHub repos. Two profiles: 'standard' (no approval required) for smaller projects and 'strict' (1 approval, dismiss stale reviews) for larger ones. TRIGGER when: setting up a new repo, applying branch protection, configuring merge settings, or the user mentions rulesets."
+description: "Use when setting up a new GitHub repo, applying branch protection or rulesets, or configuring merge settings (squash-only, delete branch on merge). Applies the lab's standard (no approval) or strict (1 approval) profile with one script."
 license: Apache-2.0
 compatibility: "Requires gh CLI authenticated with admin access to the target repo."
 metadata:
   author: boettiger-lab
-  version: "1.0"
+  version: "1.1"
 ---
 
 # GitHub Repository Rulesets
@@ -21,39 +21,13 @@ Both profiles enforce: require PR, block deletion, block force push, squash-merg
 
 ## How to apply
 
-Run the shell script directly:
-
 ```bash
-/home/cboettig/.claude/skills/github-rulesets/apply-ruleset.sh OWNER/REPO [standard|strict]
+bash <this skill's directory>/apply-ruleset.sh OWNER/REPO [standard|strict]
 ```
 
-Or use `gh` one-liners directly:
-
-### Squash-merge-only + delete branch on merge
-
-```bash
-gh api -X PATCH repos/OWNER/REPO -f allow_squash_merge=true -f allow_merge_commit=false -f allow_rebase_merge=false -f delete_branch_on_merge=true --silent
-```
-
-### Create/apply the ruleset
-
-```bash
-# standard (no approval required):
-gh api -X POST repos/OWNER/REPO/rulesets --input /home/cboettig/.claude/skills/github-rulesets/ruleset-standard.json --silent
-
-# strict (1 approval, dismiss stale):
-gh api -X POST repos/OWNER/REPO/rulesets --input /home/cboettig/.claude/skills/github-rulesets/ruleset-strict.json --silent
-```
-
-### Update an existing ruleset
-
-```bash
-# Find the ruleset ID:
-gh api repos/OWNER/REPO/rulesets --jq '.[].id'
-
-# Update it:
-gh api -X PUT repos/OWNER/REPO/rulesets/RULESET_ID --input /home/cboettig/.claude/skills/github-rulesets/ruleset-standard.json --silent
-```
+The script sets the repo to squash-merge only with delete-branch-on-merge, then creates or
+updates the `default-branch-protection` ruleset from `ruleset-standard.json` or
+`ruleset-strict.json`. It is idempotent.
 
 ## What each ruleset does
 
@@ -62,8 +36,6 @@ The JSON payloads at `ruleset-standard.json` and `ruleset-strict.json` create a 
 - **`deletion`** — prevents branch deletion
 - **`non_fast_forward`** — blocks force pushes
 - **`pull_request`** — requires a PR to merge (approval count and stale-review settings vary by profile)
-
-The `apply-ruleset.sh` script is idempotent: it updates an existing ruleset with the same name rather than creating duplicates.
 
 ## Notes
 

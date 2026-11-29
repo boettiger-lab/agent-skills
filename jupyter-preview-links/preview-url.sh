@@ -11,13 +11,19 @@ port="${1:?usage: preview-url.sh <port> [path]}"
 path="${2:-}"
 path="${path#/}"
 
-# Public origin of the hub. JUPYTERHUB_PUBLIC_URL is empty on this hub, so fall
-# back to the origin in VSCODE_PROXY_URI, then to the known hub host.
-origin="${JUPYTERHUB_PUBLIC_URL:-}"
+# Public origin of the hub. JUPYTERHUB_PUBLIC_URL and VSCODE_PROXY_URI are empty
+# on the lab's hubs, so PREVIEW_ORIGIN overrides, and the cirrus hub is the default.
+origin="${PREVIEW_ORIGIN:-${JUPYTERHUB_PUBLIC_URL:-}}"
 if [ -z "$origin" ] && [ -n "${VSCODE_PROXY_URI:-}" ]; then
     origin=$(printf '%s' "$VSCODE_PROXY_URI" | sed -E 's#^(https?://[^/]+).*#\1#')
 fi
-origin="${origin:-https://jupyterhub.cirrus.carlboettiger.info}"
+if [ -z "$origin" ]; then
+    origin="https://jupyterhub.cirrus.carlboettiger.info"
+    case "${JUPYTER_IMAGE:-}" in
+        *boettiger-lab/k8s*) ;;
+        *) echo "WARNING: not the cirrus hub image; set PREVIEW_ORIGIN to this hub's https origin." >&2 ;;
+    esac
+fi
 origin="${origin%/}"
 
 prefix="${JUPYTERHUB_SERVICE_PREFIX:-/user/${JUPYTERHUB_USER:-cboettig}/}"

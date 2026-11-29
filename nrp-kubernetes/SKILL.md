@@ -56,6 +56,10 @@ default for every pod, and never for Deployments.
 the pod from the API server before the container stops, which can orphan the container,
 double-mount an RWO volume or run a StatefulSet twice. If a pod is stuck `Terminating`,
 investigate (`describe`, events, node health) or wait, and escalate to NRP admins on Matrix.
+The same holds for every resource: never `--grace-period=0`, and never strip finalizers to
+clear a PVC or namespace stuck `Terminating`, which abandons the resources they guard.
+Force only with Carl's explicit approval, on a diagnosed resource whose graceful path is
+confirmed impossible.
 
 ## Bad nodes
 

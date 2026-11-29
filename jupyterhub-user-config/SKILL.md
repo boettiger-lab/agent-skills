@@ -74,11 +74,3 @@ rocker/ml) get none of this, and may set their own identity in `/etc/gitconfig`.
   `deployments/<hub>/config/common.yaml`. Campus staff may not adopt per-image config,
   so prefer fixes that live in the image.
 
-## gh expiring tokens
-
-gh (>= 2.103.0) supports `gh auth login --expiring` and
-`gh config set expiring_credentials enabled`. gh has no system-wide config and no
-environment variable for this, so neither the image nor a hub can make it the default
-without writing into each user's HOME. Don't try; it is opt-in for users until gh
-makes it the default upstream. The key is `expiring_credentials`, not
-`prefer_expiring_credentials` as the release notes partly say.

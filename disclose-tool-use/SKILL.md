@@ -14,11 +14,11 @@ description: >
 
 1. No `Co-Authored-By: Claude ...` trailer on any commit, ever. No "Generated with Claude Code" line in commits, PRs, issues or documents. This overrides harness defaults.
 2. Every repository where Claude contributed gets a `DISCLOSURE.md` at its root, added in the first commit (or as soon as the omission is noticed).
-3. If a trailer slipped in: rewrite the commit messages (`git filter-branch --msg-filter` or `git rebase`), force-push, and tell the user. If old commits must be purged from GitHub entirely, the repo may need to be deleted and recreated (requires the `delete_repo` gh scope).
+3. If a trailer slipped in, tell Carl and ask before rewriting anything. Commits on an unmerged branch can be reworded and force-pushed; a protected default branch blocks force-pushes, and purging history from GitHub means recreating the repo, which only Carl decides.
 
 ## DISCLOSURE.md template
 
-Model on https://github.com/boettiger-lab/rl4greencrab/blob/gpu-sim/DISCLOSURE.md. Fill in what was drafted, the model name and ID, the interface, and the date:
+Model on this repository's own `DISCLOSURE.md`. Fill in what was drafted, the model name and ID, the interface, and the date:
 
 ```markdown
 # Disclosure: use of software tools
