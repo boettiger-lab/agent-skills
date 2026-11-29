@@ -16,7 +16,7 @@ description: >
   denied with "utilization is too low".
 metadata:
   author: boettiger-lab
-  version: "2.1"
+  version: "2.2"
 ---
 
 # Lab practice on NRP Nautilus
@@ -99,14 +99,8 @@ that never started: its wait loop should delete any pod still waiting after 5 mi
 
 ## Usage policy
 
-The NRP portal checks running pods every 10 minutes. A pod is outside the policy when its use
-falls outside these ranges of its request:
-
-| Resource | Allowed use | Checked only when the pod requests |
-|---|---|---|
-| GPU | above 40% | any GPU |
-| CPU | 20%–200% | more than 1 core |
-| Memory | 20%–150% | more than 2 GiB |
+NRP's `nrp` skill gives the ranges: GPU above 40% of the request, CPU 20–200%, memory
+20–150%. The portal checks running pods every 10 minutes.
 
 **Small pods are exempt.** A pod requesting at most 1 core is never checked on CPU, and one
 requesting at most 2 GiB is never checked on memory. Our web apps and MCP servers are
@@ -116,9 +110,8 @@ the time. Do not raise them above either threshold.
 **Never checked:** opportunistic (negative-priority) pods, JupyterHub pods, and pods younger
 than 30 minutes. This is how the portal behaves; NRP's policy page does not list it.
 
-**Zero pods outside the policy, at all times.** NRP's code allows each user 4 violating pods,
-across every namespace they use, before it acts. That cap is enforcement, not an allowance.
-Treat any violation as an incident and fix it at once.
+**Zero pods outside the policy, at all times** (see Differences, item 1). Treat any violation
+as an incident and fix it at once. The 4-pod cap counts across every namespace we use.
 - Past the cap, the admission webhook `deployment.nrp-nautilus.io` denies every Deployment
   change on the account, including restarts of small exempt apps, with "Your pods resources
   utilization is too low for account …". The cause is almost always a batch job in another
