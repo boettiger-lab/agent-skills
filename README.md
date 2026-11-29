@@ -124,7 +124,7 @@ Domain knowledge — copy into the repo it serves:
 | `cng-datasets` | `datasets` / `data-workflows` |
 | `duckdb-spatial` | any repo querying spatial parquet |
 | `gdal-spatial` | `datasets`, `data-workflows` |
-| `nrp-kubernetes` | any repo running jobs or deployments on Nautilus (bad nodes, usage policy, ingress, secrets) |
+| `nrp-kubernetes` | any repo running jobs or deployments on Nautilus; the lab's practice layered on NRP's official skills (below) |
 | `nrp-s3` | any repo writing to Ceph S3 |
 | `cirrus-armada` | any repo running batch jobs on the lab's cirrus cluster (Armada queue, nodes, MinIO) |
 | `jupyterhub-user-config` | `k8s`, `nautilus` and the rocker images: per-user hub settings such as git identity |
@@ -132,6 +132,22 @@ Domain knowledge — copy into the repo it serves:
 | `oci-artifacts` | whichever repo ships large artifacts |
 | `github-app-auth` | wherever the bot account pushes |
 | `github-rulesets` | wherever branch protection is applied |
+
+## NRP's official skills
+
+NRP maintains its own `nrp` and `kubernetes` skills in
+[nrp-nautilus/sdsc-marketplace](https://github.com/nrp-nautilus/sdsc-marketplace). Install
+them as plain skill folders, which Claude Code and OpenCode both read:
+
+```bash
+git clone https://github.com/nrp-nautilus/sdsc-marketplace.git ~/.local/share/sdsc-marketplace
+for s in ~/.local/share/sdsc-marketplace/plugins/nrp-nautilus/skills/*/; do
+  ln -s "$s" ~/.claude/skills/"$(basename "$s")"
+done
+```
+
+`nrp-kubernetes` records only what is specific to the lab, including the three places where
+NRP's skill wording does not describe the practice NRP's admins agreed with us.
 
 ## Adding a skill
 

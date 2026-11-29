@@ -5,7 +5,7 @@ license: Apache-2.0
 compatibility: "Requires kubectl configured for the NRP Nautilus cluster, rclone with an 'nrp' remote, and optionally the AWS CLI."
 metadata:
   author: boettiger-lab
-  version: "1.0"
+  version: "1.1"
 ---
 
 # NRP S3 Storage
@@ -18,6 +18,9 @@ The NRP Nautilus cluster provides S3-compatible object storage powered by Ceph (
 |----------|-----|-----|
 | **Public** | `s3-west.nrp-nautilus.io` | External access, browsers, public data URLs |
 | **Internal** | `rook-ceph-rgw-nautiluss3.rook` | Inside k8s pods (faster, no TLS overhead) |
+
+Both endpoints reach the same s3-west rook storage. Keys come from the NRP portal at
+https://nrp.ai/s3token/.
 
 The **internal endpoint** handles high-concurrency workloads well (DuckDB parallel reads, many pod threads). The **public endpoint** throttles with 503 SlowDown errors under concurrent load — always use the internal endpoint for heavy parallel reads inside the cluster.
 
@@ -124,22 +127,14 @@ Easiest path: the `rc` CLI (Rust S3 client, like MinIO's `mc`).
 rc bucket anonymous set download <alias>/<bucket-name>
 ```
 
-If no `rc` alias exists yet for the Ceph endpoint, create one from rclone's stored creds (silently, to avoid leaking them into chat logs):
+If no `rc` alias exists yet for the Ceph endpoint, ask Carl to create one himself with the
+`!` prefix, so the keys never pass through the chat:
 
 ```bash
-eval "$(python3 -c "
-import configparser
-c = configparser.ConfigParser()
-c.read('$HOME/.config/rclone/rclone.conf')
-s = c['nrp']
-ep = s.get('endpoint','')
-if ep and not ep.startswith('http'): ep = 'https://' + ep
-print('K=' + s['access_key_id'])
-print('S=' + s['secret_access_key'])
-print('E=' + ep)
-")"
-rc alias set <alias> "$E" "$K" "$S"
+! rc alias set ceph https://s3-west.nrp-nautilus.io <access-key> <secret-key>
 ```
+
+Never read the keys out of `rclone.conf` to build the alias.
 
 Note: the existing `rc` alias named `nrp` may point to a different (rustfs) endpoint — use a distinct name like `ceph` to avoid clobbering it.
 
@@ -207,7 +202,9 @@ aws s3api get-bucket-cors --bucket <bucket-name> --endpoint-url https://s3-west.
 2. **Public endpoint inside pods** — Use the internal endpoint for all S3 ops inside the cluster
 3. **High concurrency on public endpoint** — Causes 503 SlowDown; use the internal endpoint
 4. **Forgetting CORS** — Required for browser-based tools (PMTiles, map viewers)
-5. **HTTPS on internal endpoint** — Internal is HTTP; set `AWS_HTTPS=false`
-6. **Hardcoding credentials** — Always use k8s secrets
-7. **New buckets are private** — Must explicitly set public read policy
-8. **Syncing large data locally** — Always use a k8s job for large transfers to source.coop
+5. **AWS CLI uploads over ~80 MB fail at UploadPart** on NRP's Ceph. Use rclone, or an AWS profile with `multipart_threshold = 1GB` and `multipart_chunksize = 256MB`
+6. **MCP servers in `schmidtdse` use the public endpoint.** Their own egress policies allow only public IPs; see "Calls between namespaces" in `nrp-kubernetes`
+7. **HTTPS on internal endpoint** — Internal is HTTP; set `AWS_HTTPS=false`
+8. **Hardcoding credentials** — Always use k8s secrets
+9. **New buckets are private** — Must explicitly set public read policy
+10. **Syncing large data locally** — Always use a k8s job for large transfers to source.coop
