@@ -135,7 +135,7 @@ Treat any violation as an incident and fix it at once.
   limits within 20% of requests. Check them about 30 minutes after launch, and resize or stop
   any pod outside the ranges.
 - Long jobs that cannot meet the usage policy at default priority go to Carl's own machines
-  through the cirrus Armada queue (`armadactl -c cirrus`; see `cirrus-armada`).
+  through the cirrus Armada queue (`armadactl -c cirrus`; see the `cirrus-armada` skill in boettiger-lab/k8s).
 
 ### Checking usage
 
@@ -217,4 +217,4 @@ report the taint to Carl rather than tolerating it.
 
 NRP's Armada (`armadactl -c main`) kills every pod at 6 hours, and the usage policy applies to
 every Armada pod. Read `references/armada.md` before submitting to it or logging in. The lab's
-cirrus Armada is a separate cluster; see `cirrus-armada`.
+cirrus Armada is a separate cluster; see the `cirrus-armada` skill in boettiger-lab/k8s.
