@@ -33,8 +33,8 @@ in that repo:
 
 ```bash
 mkdir -p .claude/skills
-cp -r /path/to/agent-skills/duckdb-spatial .claude/skills/
-git add .claude/skills && git commit -m "Add duckdb-spatial skill to the repo"
+cp -r /path/to/agent-skills/nrp-s3 .claude/skills/
+git add .claude/skills && git commit -m "Add nrp-s3 skill to the repo"
 ```
 
 The path matters: **`.claude/skills/<name>/SKILL.md`**. A bare `skills/` at the
@@ -117,17 +117,20 @@ Domain knowledge, copy into the repo it serves:
 |-------|--------------|
 | `nrp-kubernetes` | any repo running jobs or deployments on Nautilus; the lab's practice layered on NRP's official skills (below) |
 | `nrp-s3` | any repo reading or writing NRP Ceph S3 |
-| `duckdb-spatial` | any repo querying spatial parquet |
-| `gdal-spatial` | any repo converting geospatial formats |
 | `stac-navigation` | `data-workflows`, `geo-query` |
 | `jupyterhub-user-config` | `k8s`, `nautilus` and the rocker images: per-user hub settings such as git identity |
-| `cirrus-armada` | the lab's cirrus cluster (to move into the `k8s` repo) |
-| `github-app-auth` | the bot account (to move into `gh-agent-auth`) |
 | `github-rulesets` | wherever branch protection is applied |
-| `oci-artifacts` | whichever repo ships large artifacts |
 
 Data pipelines (`datasets`, `data-workflows`) and the app fleet (`glen-ops`) document
 themselves in their own `AGENTS.md` and `.claude/skills/`; this library does not duplicate them.
+
+Skills that live in the repo they describe:
+
+| Skill | Repo |
+|-------|------|
+| `cirrus-armada` | `boettiger-lab/k8s` |
+| `app-auth-patterns` | `SchmidtDSE/glen-template` |
+| `github-app-auth` | `boettiger-lab/gh-agent-auth` |
 
 ## NRP's official skills
 
@@ -146,6 +149,11 @@ done
 NRP's skill wording does not describe the practice NRP's admins agreed with us.
 
 ## Adding a skill
+
+A skill earns its place by recording something specific to our work that an agent would not
+find in a tool's own documentation: our cluster practice, our repos and settings, Carl's
+conventions, or a mistake agents keep making with our setup. Generic usage of DuckDB, GDAL,
+GitHub or any other tool does not belong here.
 
 Every skill is a directory with a `SKILL.md` whose YAML frontmatter carries at
 least `name` and `description`. **Without frontmatter a skill cannot be indexed
