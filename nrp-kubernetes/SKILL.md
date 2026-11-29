@@ -1,58 +1,93 @@
 ---
 name: nrp-kubernetes
 description: >
-  Operating the NRP (National Research Platform / Nautilus) shared Kubernetes
-  cluster with kubectl — deployments, pods, configmaps, rollouts, and diagnosing
-  bad rollouts. Use whenever running kubectl against NRP (namespaces such as
-  `biodiversity`, `geo-workflows` and `schmidtdse`). #1 safety rule: NEVER
-  force-delete pods. A pod stuck in ContainerCreating or pulling an image for
-  more than ~5 minutes is a bad node: gracefully delete it, never wait it out.
-  Also covers batch Job requirements, secrets wiring, HAProxy ingress (CORS,
-  timeouts), NRP's block on pod traffic between namespaces (a call to
-  <svc>.<other-ns>.svc.cluster.local times out; use the public https ingress), the dedicated Berkeley node, and NRP's pod usage policy (CPU/memory/GPU use vs
-  request, the small-pod exemption, and the zero-violation rule: the 4-pod grace is
-  not an allowance) and check-usage.py; read it
-  before launching a batch job or when a rollout is denied with "utilization is
-  too low".
+  The lab's practice on the NRP (National Research Platform / Nautilus) Kubernetes
+  cluster, layered on NRP's official `nrp` and `kubernetes` skills. Use whenever running
+  kubectl against NRP (namespaces `biodiversity`, `geo-workflows`, `schmidtdse`,
+  `boettiger-lab`), and read it with NRP's `nrp` skill: where the two differ, this one
+  records what NRP's admins and developers agreed with the lab. #1 safety rule: NEVER
+  force-delete pods. A pod stuck in ContainerCreating or pulling an image for more than
+  ~5 minutes is a bad node: gracefully delete it. Also covers zero pods in violation
+  (the 4-pod cap is not an allowance), burst limits on lab Deployments, when to use
+  opportunistic priority, GPU-node placement for CPU work, calls between namespaces
+  (a destination-side NetworkPolicy opens them), the 2-week Deployment exception list,
+  check-usage.py, HAProxy ingress for MCP servers, and NRP's Armada (6-hour kill, login
+  from the Jupyter pod). Read it before launching a batch job or when a rollout is
+  denied with "utilization is too low".
 metadata:
   author: boettiger-lab
-  version: "1.6"
+  version: "2.0"
 ---
 
-# NRP Nautilus — kubectl operations
+# Lab practice on NRP Nautilus
 
-NRP Nautilus is a **shared, multi-tenant** academic cluster. Be a good neighbor.
+NRP publishes official agent skills in `nrp-nautilus/sdsc-marketplace`. Load its `nrp`
+skill for NRP's rules (access, policies, GPUs, storage classes, the managed LLM endpoint,
+templates) and its `kubernetes` skill for general Job and debugging help. This skill adds
+what is specific to the lab, and records three places where NRP's skill wording does not
+describe the practice NRP's admins and developers agreed with us.
 
-## ⛔ NEVER force-delete a pod
+## Installing the official skills
+
+The official skills are plain skill folders, so one install serves Claude Code and
+OpenCode alike. Clone the repository and link the folders into `~/.claude/skills`:
+
+```bash
+git clone https://github.com/nrp-nautilus/sdsc-marketplace.git ~/.local/share/sdsc-marketplace
+for s in ~/.local/share/sdsc-marketplace/plugins/nrp-nautilus/skills/*/; do
+  ln -s "$s" ~/.claude/skills/"$(basename "$s")"
+done
+git -C ~/.local/share/sdsc-marketplace pull      # to update
+```
+
+NRP's docs page also describes a preflight script and a Claude Code guard hook. As of
+2026-11-28 neither is in the repository. If NRP adds the hook, check it against the burst
+limits on our Deployments below before enabling it.
+
+## Differences from NRP's skill wording
+
+**1. Zero pods in violation.** NRP's policy table lists "Violations allowed: no more than 4
+pods". That number is where NRP's enforcement code locks the account. It is not permission.
+The policy is that pods use what they request, and our rule is zero pods outside the
+usage ranges at all times. Never run in the gap below the cap. See Usage policy below.
+
+**2. Limits on lab Deployments may be well above requests.** NRP's skill says every limit
+must be within 20% of its request. That rule is aimed at Jobs, and our Jobs follow it
+(Gatekeeper warns on the ratio only for Jobs). Our MCP servers and web apps are
+Deployments that sit mostly idle and burst on demand. NRP's admins told the lab to give
+them small requests and higher limits rather than reserve resources they rarely use.
+Keep that pattern on lab Deployments, and keep their requests within the small-pod
+exemption.
+
+**3. Opportunistic priority for large CPU jobs.** NRP's skill mentions
+`priorityClassName: opportunistic` only for reaching quota-gated GPUs. NRP's developers
+also advised the lab to use it for large preemptible CPU batch work, and we have done so
+for over a year. Use it selectively, as described under Priority and sizing. It is not a
+default for every pod, and never for Deployments.
+
+## Never force-delete a pod
 
 **Do not** run `kubectl delete pod ... --force --grace-period=0` (or `--force`).
 
-Force-delete removes the pod from the API server *before* the kubelet confirms the
-container stopped. On a shared cluster this:
-- **orphans the container** — it can keep running on the node, consuming resources;
-- **corrupts StatefulSet / RWO-PVC workloads** — the volume can end up
-  double-mounted or two copies running at once;
-- **violates NRP etiquette** and hides real problems.
+Force-delete removes the pod from the API server before the kubelet confirms the
+container stopped. On a shared cluster it can orphan the container on the node, leave an
+RWO volume double-mounted or a StatefulSet running twice, and hide the real problem.
+If a pod is stuck `Terminating`, investigate (`describe`, events, node health) or wait;
+escalate to NRP admins on Matrix. The `k8s-never-force-delete` skill has the general rule.
 
-If a pod is stuck `Terminating`, **investigate** (`describe`, events, node health)
-or wait it out; escalate to NRP admins on Matrix. Never force.
+## Bad nodes
 
-## To reschedule a pod off a bad node — normal delete
-
-A crashlooping/stuck pod caused by a **node** problem (DNS timeout, bad mount) is
-fixed by a plain graceful delete — the controller recreates it, often on a healthy
-node:
+A crashlooping or stuck pod caused by a node problem (DNS timeout, bad mount) is fixed by
+a plain graceful delete. The controller recreates it, often on a healthy node:
 
 ```bash
 kubectl delete pod <pod> -n <ns>      # NO --force, NO --grace-period=0
 ```
 
-### ⛔ A pod stuck in `ContainerCreating` / `Pulling` is a bad node — delete it, do not wait
-
-On NRP an image pull that has not finished after **~5 minutes** is a network or DNS fault on
-that node, not a slow download. It does not recover: on 2026-10-26 an orchestrator pod sat in
-`Pulling image "bitnami/kubectl:latest"` on `nrp-00.rcac.purdue.edu` for 4 hours until the
-runner's timeout killed it. One graceful delete would have cost a minute.
+A pod stuck in `ContainerCreating` or `Pulling` for more than about 5 minutes is a network
+or DNS fault on that node, not a slow download, and it does not recover. On 2026-10-26 an
+orchestrator pod sat in `Pulling image "bitnami/kubectl:latest"` on `nrp-00.rcac.purdue.edu`
+for 4 hours until the runner's timeout killed it. One graceful delete would have cost a minute.
 
 ```bash
 kubectl -n <ns> get pods | grep -E 'ContainerCreating|Pending'          # age > ~5 min?
@@ -64,12 +99,11 @@ If the replacement lands on the same node and hangs again, keep the workload off
 with a `kubernetes.io/hostname NotIn [...]` node affinity (several manifests in
 data-workflows already exclude known broken-egress hosts this way).
 
-**Never let a script wait hours on a pod that never started.** A runner that only waits for
-`Complete` with a long timeout turns a one-minute bad-node fix into a lost afternoon. Watch for
-the stuck state explicitly and act on it:
+Never let a script wait hours on a pod that never started. Watch for the stuck state in
+the wait loop and act on it:
 
 ```bash
-# inside a wait loop: any pod of the job still not running after 5 min -> bad node, reschedule it
+# any pod of the job still waiting after 5 min -> bad node, reschedule it
 kubectl -n <ns> get pods -l job-name=<job> -o json | python3 -c '
 import json, sys, datetime as d
 now = d.datetime.now(d.timezone.utc)
@@ -79,34 +113,32 @@ for p in json.load(sys.stdin)["items"]:
     if "waiting" in cs and age > 300: print(p["metadata"]["name"])' | xargs -r kubectl -n <ns> delete pod
 ```
 
-The old ReplicaSet keeps serving until the new pod is `Ready`, so a crashlooping
-*new* pod during a rollout is usually **not yet an outage**.
+## Everyday operations
 
-## Everyday ops
-
-- **Always pass `-n <namespace>`.** Our apps live in `biodiversity` (and
-  `schmidtdse` for some SchmidtDSE apps). Nothing is in `default`.
-- **Config change → apply + restart:**
+- **Always pass `-n <namespace>`.** Our apps live in `biodiversity`, and in `schmidtdse`
+  for some SchmidtDSE apps. Nothing is in `default`.
+- **Deployment name differs from repo name.** Check first with `kubectl get deploy -n <ns>`.
+  The geo-agent template deploys as `padus`, and biodiversity as `biodiversity-maplibre`.
+- **Apply ConfigMaps before restarting.** `rollout restart` recycles pods with whatever is
+  already in the cluster, and pods re-render `config.json` (envsubst) at start:
   ```bash
   kubectl apply -f k8s/configmap.yaml -n <ns>
   kubectl rollout restart deployment/<name> -n <ns>
   kubectl rollout status  deployment/<name> -n <ns> --timeout=90s
   ```
-  Pods re-render `config.json` (envsubst) at start, so a restart is required for a
-  ConfigMap change to take effect.
-- **Deployment name ≠ repo name.** Check first: `kubectl get deploy -n <ns>`.
-  (e.g. the geo-agent template deploys as `padus`; biodiversity as
-  `biodiversity-maplibre`.)
-- **Diagnose a bad rollout:**
-  ```bash
-  kubectl get pods -n <ns>
-  kubectl describe pod <pod> -n <ns>            # State/Reason/Events
-  kubectl logs <pod> -n <ns> -c <initContainer> # git-clone init failures show here
-  ```
+- **Diagnose a bad rollout** with `get pods`, `describe pod` (State, Reason, Events) and
+  `logs <pod> -c <initContainer>`, where git-clone failures show. If `rollout status` hangs
+  more than 2 minutes, the new pod has probably landed on a broken node: delete it
+  gracefully. The old pod keeps serving throughout (`maxUnavailable: 0`), so a
+  crashlooping new pod during a rollout is usually not yet an outage.
+- **Change tracked apps through their manifests.** Do not `kubectl edit` live objects;
+  change the repo and `kubectl apply`, so git stays authoritative.
+- **Do not delete PVCs, StatefulSets or namespaces casually.** That loses data.
 
 ## Usage policy
 
-Pods must use what they request. The NRP portal checks running pods every 10 minutes, and a pod is outside the policy when its use falls outside these ranges of its request:
+Pods must use what they request. The NRP portal checks running pods every 10 minutes, and a
+pod is outside the policy when its use falls outside these ranges of its request:
 
 | Resource | Allowed use | Checked only when the pod requests |
 |---|---|---|
@@ -114,44 +146,85 @@ Pods must use what they request. The NRP portal checks running pods every 10 min
 | CPU | 20%–200% | more than 1 core |
 | Memory | 20%–150% | more than 2 GiB |
 
-**Small pods are exempt.** A pod requesting at most 1 core is never checked on CPU, and one requesting at most 2 GiB is never checked on memory. Our web apps and MCP servers are designed around this exemption: they request 1 core or less and 2Gi or less, so they are never checked even though they sit idle most of the time. Do not raise them above either threshold. An idle server just over 2Gi would be checked and out of range.
+**Small pods are exempt.** A pod requesting at most 1 core is never checked on CPU, and one
+requesting at most 2 GiB is never checked on memory. Our web apps and MCP servers are
+designed around this exemption: they request 1 core or less and 2Gi or less, so they are
+never checked even though they sit idle most of the time. Do not raise them above either
+threshold. An idle server just over 2Gi would be checked and out of range.
 
-**Never checked:** opportunistic (negative-priority) pods, JupyterHub pods, and pods younger than 30 minutes.
+**Never checked:** opportunistic (negative-priority) pods, JupyterHub pods, and pods younger
+than 30 minutes. This is how the portal behaves; NRP's policy page does not list it.
 
-**Zero pods outside the policy, at all times.** Every pod we run must stay inside these ranges or be exempt. A pod in violation is never acceptable, not even one, not even briefly.
+**Zero pods outside the policy, at all times.** Every pod we run must stay inside these
+ranges or be exempt. A pod in violation is never acceptable, not even one, not even briefly.
 
-NRP gives each user a **grace of 4 violating pods**, counted across every namespace they use (`biodiversity`, `geo-workflows`, `schmidtdse`, …). The grace is not an allowance and not a budget to spend: it exists so an honest mistake does not immediately lock the account. Treat any violation as an incident and fix it at once.
-- Past the grace, the admission webhook `deployment.nrp-nautilus.io` denies every Deployment change on the account, including restarts of small exempt apps, with "Your pods resources utilization is too low for account …". When a restart is denied this way, the cause is almost always a batch job in another namespace, not the app being restarted.
-- Violating regularly, even within the grace, can get the account and its namespaces banned from NRP.
-
-**Limits may be far above requests.** Small requests with large limits are fine and let servers burst. A ratio-rule rejection usually means a malformed request or limit; check with `kubectl apply --dry-run=server` rather than shrinking limits.
+NRP's code allows each user **4 violating pods**, counted across every namespace they use,
+before it acts. That cap is enforcement, not an allowance or a budget: it exists so an
+honest mistake does not immediately lock the account. Treat any violation as an incident
+and fix it at once.
+- Past the cap, the admission webhook `deployment.nrp-nautilus.io` denies every Deployment
+  change on the account, including restarts of small exempt apps, with "Your pods resources
+  utilization is too low for account …". When a restart is denied this way, the cause is
+  almost always a batch job in another namespace, not the app being restarted.
+- Violating regularly, even under the cap, can get the account and its namespaces banned.
 
 ### Priority and sizing for batch jobs
 
-- **Pods that run under about an hour** use `priorityClassName: opportunistic`. They are exempt from the usage check, and a preempted pod costs little to redo. This covers setup jobs, daily CronJob runs and short fan-out units.
-- **Long work** is split into short units where that is practical, so it can run at opportunistic. Multi-hour pods at opportunistic are preempted repeatedly.
-- **Pods that must run long** use default priority, and their requests are sized to measured use: memory 20–150% of the request, CPU 20–200%. Check them about 30 minutes after launch, before the portal does. Any pod outside the ranges is a violation to fix immediately (resize it, or stop it); the 4-pod grace is not room to run in.
+- **Large preemptible batch work runs at `priorityClassName: opportunistic`.** This covers
+  fan-outs of short units, setup jobs and daily CronJob runs, where a preempted pod costs
+  little to redo. Opportunistic pods use idle capacity and yield to everyone else.
+- **Long work** is split into short units where that is practical, so it can run at
+  opportunistic. Multi-hour pods at opportunistic are preempted repeatedly.
+- **Pods that must run long** use default priority, with requests sized to measured use
+  (memory 20–150% of the request, CPU 20–200%) and limits within 20% of requests. Check
+  them about 30 minutes after launch, before the portal does. A pod outside the ranges is a
+  violation to fix immediately, by resizing or stopping it.
+- Long jobs that cannot meet the usage policy at default priority belong on Carl's own
+  machines through the cirrus Armada queue (`armadactl -c cirrus`; see `cirrus-armada`).
 
 ### Checking usage
 
-`check-usage.py` in this skill's directory lists every pod the portal would check and flags those outside the ranges:
+`check-usage.py` in this skill's directory lists every pod the portal would check and flags
+those outside the ranges:
 
 ```bash
 python3 <this skill's directory>/check-usage.py                    # biodiversity geo-workflows schmidtdse
 python3 <this skill's directory>/check-usage.py geo-workflows      # one namespace
 ```
 
-It reads pod specs with `kubectl` and use from NRP's Prometheus (`https://prometheus.nrp-nautilus.io`, no authentication needed), averaged over 30 minutes. It exits 1 when any checked pod is outside the policy. The portal's own measurement may differ in detail, so treat a result near a boundary as a warning. Run it:
+It reads pod specs with `kubectl` and use from NRP's Prometheus
+(`https://prometheus.nrp-nautilus.io`, no authentication needed), averaged over 30 minutes,
+and exits 1 when any checked pod is outside the policy. Treat a result near a boundary as a
+warning. Run it about 30 minutes after launching a default-priority job above 1 core or
+2 GiB, before a rollout if anything large is running, and whenever the webhook denies a
+Deployment change. Per-user status is at https://nrp.ai/userinfo/.
 
-- about 30 minutes after launching a job that requests more than 1 core or 2 GiB at default priority;
-- before a rollout, if anything large is running;
-- whenever the webhook denies a Deployment change.
+## GPU nodes for CPU work
 
-Full policy: https://nrp.ai/documentation/userdocs/start/policies/ — per-user status: https://nrp.ai/userinfo/
+We never request GPUs. Whether a CPU job may land on a GPU node depends on whether it can
+be preempted:
 
-## Batch Job Requirements
+- **Opportunistic pods go anywhere.** Add no GPU-node affinity. They use idle CPU, and the
+  scheduler preempts them when GPU users need the node, which is what the policy intends.
+- **Default-priority pods with large requests prefer non-GPU nodes.** They cannot be
+  preempted, so they can hold a GPU node's CPU and memory and strand its GPUs. Use a
+  *preferred* node affinity, not a required one, so the job still runs when CPU-only nodes
+  are busy:
+  ```yaml
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          preference:
+            matchExpressions:
+              - key: feature.node.kubernetes.io/pci-10de.present
+                operator: NotIn
+                values: ["true"]
+  ```
+- **Never make GPU avoidance a hard requirement by default.** CPU-only nodes are few, and a
+  required rule makes our jobs compete for them while idle capacity elsewhere goes unused.
 
-CPU jobs whose pods run under about an hour use `priorityClassName: opportunistic` (see Usage policy for longer pods). All jobs need explicit resource requests and limits, and `restartPolicy: Never`. GPU node avoidance is recommended:
+## Batch job example
 
 ```yaml
 apiVersion: batch/v1
@@ -165,28 +238,26 @@ spec:
     spec:
       priorityClassName: opportunistic
       restartPolicy: Never
-      affinity:
-        nodeAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            nodeSelectorTerms:
-              - matchExpressions:
-                  - key: feature.node.kubernetes.io/pci-10de.present
-                    operator: NotIn
-                    values: ["true"]
       containers:
         - name: worker
           image: ghcr.io/boettiger-lab/datasets:latest
           command: ["bash", "-c", "echo hello"]
           resources:
-            requests:
-              cpu: "4"
-              memory: "8Gi"
-            limits:
-              cpu: "4"
-              memory: "8Gi"
+            requests: {cpu: "4", memory: "8Gi", ephemeral-storage: "20Gi"}
+            limits:   {cpu: "4", memory: "8Gi", ephemeral-storage: "20Gi"}
 ```
 
-Add `ephemeral-storage` to requests/limits sized to the scratch disk the job needs. In `geo-workflows` 50Gi is only the LimitRange default, not a cap; larger requests are admitted, and node free disk is the real ceiling.
+Size `ephemeral-storage` to the scratch disk the job needs. In `geo-workflows` 50Gi is only
+the LimitRange default, not a cap; larger requests are admitted, and node free disk is the
+real ceiling. Indexed Jobs allow at most 200 completions, and NRP asks for no more than 400
+Jobs at once because it has no fair queue.
+
+## Deployments and the exception list
+
+NRP deletes Deployments after 2 weeks unless the namespace is on its exception list for
+permanent services, after three notifications. `biodiversity` is on the list. Other
+namespaces that run long-lived lab services need an exception from the admins through
+Nautilus Support, with a short description and an estimated service period.
 
 ## Secrets
 
@@ -213,7 +284,9 @@ volumes:
 
 ## Ingress
 
-NRP uses **HAProxy** (not nginx). TLS is cluster-terminated — just list the hostname, no cert secret needed.
+NRP uses HAProxy, not nginx. Use `haproxy-ingress.github.io` annotations; nginx annotations
+are silently ignored, and NRP forbids the `haproxy.org` ones. TLS is cluster-terminated, so
+list the hostname with no cert secret.
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -247,99 +320,110 @@ spec:
                   number: 80
 ```
 
-Add `mcp-session-id` to `cors-allow-headers` for MCP servers.
+MCP servers need `mcp-session-id` in `cors-allow-headers`.
 
-## Namespace isolation: pods cannot reach Services in other namespaces
+## Calls between namespaces
 
-NRP now blocks pod traffic between namespaces with a cluster-level policy. A pod
-in `schmidtdse` cannot reach `<svc>.boettiger-lab.svc.cluster.local` or
-`<svc>.biodiversity.svc.cluster.local`. Traffic within one namespace and to
-cluster DNS still works.
+NRP drops pod traffic between namespaces by default. A call to
+`<svc>.<other-ns>.svc.cluster.local` hangs until the client's own timeout: DuckDB reports
+`Timeout was reached` after 120 s, and nginx reports `upstream timed out`. Traffic within one
+namespace, to cluster DNS and to NRP's platform services still works.
 
-**Symptom: a timeout, not a refusal.** The packets are dropped, so clients hang
-until their own timeout. DuckDB reports `Timeout was reached` after 120 s, and
-nginx reports `upstream timed out`. Neither namespace shows a NetworkPolicy that
-explains it: NRP enforces the block with AdminNetworkPolicy/Calico objects that
-our account cannot list (`kubectl get adminnetworkpolicies` is Forbidden).
-Observed 2026-11-10: wallacea-mcp (`schmidtdse`) timed out on every read from
-rustfs (`rustfs-s3.boettiger-lab`). The same request succeeded in about 1 s
-through rustfs's public ingress, and both pods were healthy on the same node.
+**The destination namespace opens a call with an ingress NetworkPolicy.** It names the
+caller's namespace and the target port. An egress rule on the caller's side cannot open it.
+Two such policies already exist, both created by NRP admins on 2026-11-11 and labelled
+`nrp.ai/policy: cross-ns-allow`:
 
-**Fix: call the other service through its public https ingress**, e.g.
-`https://rustfs.nrp-nautilus.io` instead of `http://rustfs-s3.boettiger-lab.svc.cluster.local`.
-For an S3 client that means the public host and `use_ssl=true`. If the service has
-no ingress, run the caller in the service's own namespace. Don't ask for an
-exception before trying this.
+| Policy | Opens | To |
+|---|---|---|
+| `boettiger-lab/cross-ns-rustfs-from-schmidtdse` | rustfs S3, port 9000 | `schmidtdse` |
+| `biodiversity/cross-ns-open-llm-proxy-from-boettiger-lab` | open-llm-proxy, port 8002 | `boettiger-lab` |
 
-- **Exception seen:** NRP's internal Ceph RGW (`rook-ceph-rgw-nautiluss3.rook`)
-  was still reachable from `schmidtdse` on 2026-11-10. Our own MCP egress policies
-  block it anyway, and those servers use `s3-west.nrp-nautilus.io`.
-- **Check before wiring a cross-namespace call:** grep app configs for
-  `.svc.cluster.local` hosts outside the app's own namespace. Each such host is
-  broken under this policy.
-- **A NetworkPolicy of ours cannot open it.** Our policies only narrow what NRP
-  allows. An egress rule naming another namespace's pods does nothing against
-  the cluster-level block.
+Tested 2026-11-28 from a throwaway pod in `schmidtdse`: rustfs S3 on port 9000 answered in
+0.4 s, rustfs-console on the unlisted port 9001 timed out, and rustfs's public ingress still
+answered.
 
-## Dedicated Node
+To open a new path, copy one of these policies: change the pod selector, the caller
+namespace and the port, and keep its first three rules. Once any NetworkPolicy selects a
+pod, only the traffic it allows gets through, and those rules keep the pod's own namespace,
+the HAProxy ingress and NRP's platform services working. Every pod in the caller namespace
+is admitted, so the service must authenticate its clients.
+
+- **Our own egress policies still apply.** The `*-mcp-containment` policies in `schmidtdse`
+  let the MCP servers reach only public IPs on ports 80 and 443, so those servers use public
+  hosts such as `s3-west.nrp-nautilus.io` and `https://rustfs.nrp-nautilus.io`. Widening one
+  is a lab design choice.
+- **Without a policy, call the public https ingress** of the other service, for example
+  `https://rustfs.nrp-nautilus.io` with `use_ssl=true` for an S3 client.
+- **Check before wiring a cross-namespace call:** grep app configs for `.svc.cluster.local`
+  hosts outside the app's own namespace, and confirm a policy covers each one.
+
+## Dedicated node
 
 `stratus1.nrp-espm.berkeley.edu` is Berkeley-owned, but as of 2026-11-04 it is an ordinary
 shared node: its only taint is the soft GPU taint (`nvidia.com/gpu=Exists:PreferNoSchedule`),
-it carries pods from many other namespaces, and it has 2 GPUs (124 CPUs, ~1.5 TiB). It no
-longer offers protection from preemption. Check its taints before relying on it; node objects
-are not readable with our account, but NRP's Prometheus is:
+it carries pods from many other namespaces, and it has 2 GPUs (124 CPUs, ~1.5 TiB). It offers
+no protection from preemption. Node objects are not readable with our account, but NRP's
+Prometheus is:
 
 ```bash
 curl -s -G https://prometheus.nrp-nautilus.io/api/v1/query \
   --data-urlencode 'query=kube_node_spec_taint{node="stratus1.nrp-espm.berkeley.edu"}'
 ```
 
-Long jobs that cannot meet the usage policy at default priority belong on Carl's own
-machines (nimbus/cirrus), not on an NRP node. Submit them through the lab's cirrus Armada queue
-(`armadactl -c cirrus`); see the `cirrus-armada` skill.
+## Taints and tolerations
+
+Follow NRP's `nrp` skill. By default pods run only on nodes with no taints. Never tolerate
+`nautilus.io/system` or `nautilus.io/issue`. Tolerate `nautilus.io/reservation` only with a
+value the namespace's group is approved for. `nautilus.io/hardware` and
+`nautilus.io/science-dmz` may be tolerated when the work needs them. Never add a toleration
+with `operator: Exists` and no key. If a pod is `Pending` on a taint, report the taint from
+`kubectl describe pod` to Carl rather than tolerating it.
 
 ## Armada on NRP
 
-This section is about NRP's Armada (`armadactl -c main`, the default context; see "Logging in" below for its token helper). The lab's own Armada on
-cirrus is a separate cluster with its own rules; use the `cirrus-armada` skill for it, and always pass `-c`.
+This section is about NRP's Armada (`armadactl -c main`, the default context). The lab's own
+Armada on cirrus is a separate cluster with its own rules; use the `cirrus-armada` skill for
+it, and always pass `-c`.
 
-NRP's Armada queue is not a way around the usage policy or preemption. Every Armada priority
-class is positive, so the 20–200% CPU / 20–150% memory check applies to every Armada pod after
+NRP's Armada queue is not a way around the usage policy or preemption. Its default priority
+class `armada-default` has value 0, so the usage check applies to every Armada pod after
 30 minutes; only k8s `opportunistic` pods are exempt. Preempted Armada jobs are not
 rescheduled. Armada's value is microslicing (thousands of short units past the indexed-Job
-completion cap). The full guidance is in boettiger-lab/data-workflows: the `armada-pipeline`
-and `pod-preemption` skills and the priority section of its `AGENTS.md`, which also asks for
-limit ≤ 1.2× request on default-priority pods.
+completion cap) with fair queueing. The full guidance is in boettiger-lab/data-workflows: the
+`armada-pipeline` and `pod-preemption` skills and the priority section of its `AGENTS.md`.
 
-**NRP's Armada kills every pod at 6 hours, and the job cannot change that.** NRP's executor sets
-`activeDeadlineSeconds: 21600` on every pod it creates. When the pod reaches it, Kubernetes stops
-the pod with `DeadlineExceeded` ("Pod was active on the node longer than the specified deadline",
-exit 137).
-- On 2026-11-17 two test jobs settled this. One set `activeDeadlineSeconds: 86400` and one set
-  none. The job records showed 86400 and the server default of 259200 (72 h), but both pods ran
-  with 21600.
-- That same day the limit killed two benchmark workers mid-segment at exactly 6h00m.
-- NRP's docs do not mention the limit.
+**NRP's Armada kills every pod at 6 hours, and the job cannot change that.** NRP's executor
+sets `activeDeadlineSeconds: 21600` on every pod it creates. When the pod reaches it,
+Kubernetes stops the pod with `DeadlineExceeded` ("Pod was active on the node longer than the
+specified deadline", exit 137).
+- On 2026-11-17 two test jobs settled this. One set `activeDeadlineSeconds: 86400` and one
+  set none. The job records showed 86400 and the server default of 259200 (72 h), but both
+  pods ran with 21600. That same day the limit killed two benchmark workers mid-segment at
+  exactly 6h00m.
+- NRP's policy destroys any pod without a controller after 6 hours, as interactive. Armada
+  creates bare pods, so this is very likely the same rule applied to them. NRP's docs do not
+  mention Armada.
 
 What follows from it:
 - Keep each Armada job well under 6 h of running time.
-- A worker that loops over many units is killed mid-unit at 6 h. Make units resumable, and write
-  progress to S3 as it goes.
-- Run anything that must live longer than 6 h as an ordinary k8s Job, which has no injected
-  deadline. Size it to meet the usage policy.
-- Small jobs can also wait in Armada's queue for half an hour before they get a pod (about 29 min
-  on 2026-11-17).
+- A worker that loops over many units is killed mid-unit at 6 h. Make units resumable, and
+  write progress to S3 as it goes.
+- Run anything that must live longer than 6 h as an ordinary k8s Job, sized to meet the
+  usage policy.
+- Small jobs can wait in Armada's queue for half an hour before they get a pod (about
+  29 min on 2026-11-17).
 
 ### Logging in to NRP's Armada from the Jupyter pod
 
-armadactl's built-in `openIdDeviceAuth` with `cacheRefreshToken` keeps the refresh token in the OS
-keyring. The Jupyter pod has no unlocked keyring, so with it every `armadactl` call asks for a new
-device login. A gnome-keyring daemon would not survive pod restarts.
+armadactl's built-in `openIdDeviceAuth` with `cacheRefreshToken` keeps the refresh token in
+the OS keyring. The Jupyter pod has no unlocked keyring, so with it every `armadactl` call
+asks for a new device login, and a gnome-keyring daemon would not survive pod restarts.
 
-So the `main` context uses `execAuth` with the helper `armada-nrp-token`, which ships in this skill's
-folder. It keeps the tokens in `~/.config/armada/nrp-token.json` (mode 0600), reads NRP's Authentik
-endpoints from the issuer's discovery document, and renews the token from the refresh token when it
-nears expiry. Set it up once per home directory:
+So the `main` context uses `execAuth` with the helper `armada-nrp-token`, which ships in this
+skill's folder. It keeps the tokens in `~/.config/armada/nrp-token.json` (mode 0600), reads
+NRP's Authentik endpoints from the issuer's discovery document, and renews the token from the
+refresh token when it nears expiry. Set it up once per home directory:
 
 ```sh
 ln -s ~/.claude/skills/nrp-kubernetes/armada-nrp-token ~/.local/bin/armada-nrp-token
@@ -354,53 +438,27 @@ contexts:
       cmd: armada-nrp-token
 ```
 
-Tested 2026-11-26:
-- the server accepts the ID token;
-- tokens last 30 minutes;
-- renewal works without a prompt, and Authentik rotates the refresh token each time;
-- a trivial job ran and succeeded on node-2-9.sdsc.optiputer.net.
+Tested 2026-11-26: the server accepts the ID token, tokens last 30 minutes, renewal works
+without a prompt (Authentik rotates the refresh token each time), and a trivial job ran and
+succeeded on node-2-9.sdsc.optiputer.net.
 
-How long an unused refresh token lasts is not yet measured. The first login needs a human: run
-`armada-nrp-token` on its own in a shell that shows stderr (the link does not display inside Claude
-Code) and approve the Authentik link. armadactl gives each call only 10 s, too short to log in from
-inside a command.
+How long an unused refresh token lasts is not yet measured. The first login needs a human:
+run `armada-nrp-token` on its own in a shell that shows stderr (the link does not display
+inside Claude Code) and approve the Authentik link. armadactl gives each call only 10 s, too
+short to log in from inside a command.
 
-Our queue is `biodiversity`, in namespace `biodiversity`. `watch --raw` prints `*api.<Type>Event {json}`
-per line, plus `???` for event types armadactl does not name, and never exits on its own. Run it under
-`timeout`, capture it to a file, and parse it by prefix.
+Our queue is `biodiversity`, in namespace `biodiversity`. `watch --raw` prints
+`*api.<Type>Event {json}` per line, plus `???` for event types armadactl does not name, and
+never exits on its own. Run it under `timeout`, capture it to a file, and parse it by prefix.
 
-To discover taints on other nodes, check the scheduler error from a pending pod: `kubectl -n biodiversity describe pod <pod>` — the message lists every untolerated taint verbatim. Use exact `key`/`value` pairs (not `operator: Exists` globally — the admission webhook may reject it).
+## Common pitfalls
 
-## Deployment Rollouts
-
-Always `kubectl apply` ConfigMaps **before** restarting — `rollout restart` recycles pods using whatever is already in the cluster; git push alone does nothing:
-
-```bash
-kubectl apply -f k8s/my-configmap.yaml
-kubectl -n biodiversity rollout restart deployment/<name>
-```
-
-**Stuck rollout?** If `rollout status` hangs >2 min, the pod likely landed on a broken node. Check with `kubectl -n biodiversity get pods -o wide` and `describe pod`. If it's a node issue (not your image), delete the stuck pod — it reschedules, and the old pod stays live throughout (`maxUnavailable: 0`):
-
-```bash
-kubectl -n biodiversity delete pod <stuck-pod>
-```
-
-## Common Pitfalls
-
-1. **Default priority with oversized requests** — a pod above 1 core or 2 GiB that uses less than 20% of its request is a violation. Zero violations is the rule: NRP's 4-pod grace only delays the lockout of every Deployment change on the account, and repeated violations risk a ban. Use opportunistic for short pods, and size long ones to measured use
-2. **Missing resource requests/limits** — pod won't schedule
-3. **`sleep` in batch jobs** — policy violation, grounds for ban
-4. **`rollout restart` without `kubectl apply`** — config changes won't take effect
-5. **nginx ingress annotations** — NRP uses HAProxy; nginx annotations are silently ignored
-6. **Max 200 completions per indexed job** — hard cluster limit
-7. **Calling a Service in another namespace** — NRP drops it and the client times out; use the service's public https ingress (see Namespace isolation)
-
-## Don'ts
-
-- No `--force` / `--grace-period=0` on pods (see above).
-- Don't `kubectl delete` PVCs, StatefulSets, or Namespaces casually — data loss.
-- Don't request more CPU/memory than you use (see Usage policy); don't schedule
-  CPU work onto GPU nodes.
-- Don't edit live objects with `kubectl edit` for tracked apps — change the
-  manifest in the repo and `kubectl apply`, so git stays authoritative.
+1. **A pod in violation.** A default-priority pod above 1 core or 2 GiB that uses less than
+   20% of its request is a violation. Zero is the rule; see Usage policy.
+2. **Missing resource requests or limits.** Gatekeeper denies the Job or Deployment.
+3. **`sleep` in a batch Job.** NRP bans accounts for it.
+4. **`rollout restart` without `kubectl apply`.** Config changes do not take effect.
+5. **nginx or `haproxy.org` ingress annotations.** Use `haproxy-ingress.github.io`.
+6. **A required GPU-node avoidance rule.** It strands our jobs on the few CPU-only nodes.
+7. **Calling a Service in another namespace without a destination-side policy.** The client
+   times out; see Calls between namespaces.
