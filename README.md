@@ -17,7 +17,7 @@ hold everywhere, that no single repo would own, and that go stale slowly:
 | Skill | Why global |
 |-------|------------|
 | `disclose-tool-use` | Authorship policy: Claude is a tool, never credited; disclose in `DISCLOSURE.md`. Applies to every repo. |
-| `external-issue-templates` | Check a foreign repo's issue templates before filing there. Applies to every repo. |
+| `external-issue-templates` | Check a repo's issue templates before filing there. Applies to every repo. |
 | `stacked-pr-squash-merge` | Merging stacked or dependent PRs without losing commits. |
 | `python-env` | Which interpreter and venv to use; never the system Python. |
 | `pod-resources` | Real CPUs, memory and fast disk in the Jupyter pod; `nproc` lies. |
