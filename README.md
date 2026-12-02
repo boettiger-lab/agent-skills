@@ -117,11 +117,11 @@ Domain knowledge, copy into the repo it serves:
 |-------|--------------|
 | `nrp-kubernetes` | any repo running jobs or deployments on Nautilus; the lab's practice layered on NRP's official skills (below) |
 | `nrp-s3` | any repo reading or writing NRP Ceph S3 |
-| `stac-navigation` | `data-workflows`, `geo-query` |
+| `stac-navigation` | `geo-workflows`, `geo-query` |
 | `jupyterhub-user-config` | `k8s`, `nautilus` and the rocker images: per-user hub settings such as git identity |
 | `github-rulesets` | wherever branch protection is applied |
 
-Data pipelines (`datasets`, `data-workflows`) and the app fleet (`glen-ops`) document
+Data pipelines (`datasets`, `geo-workflows`) and the app fleet (`glen-ops`) document
 themselves in their own `AGENTS.md` and `.claude/skills/`; this library does not duplicate them.
 
 Skills that live in the repo they describe:

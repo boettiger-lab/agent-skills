@@ -48,7 +48,7 @@ the lab's practice.
   - {name: AWS_VIRTUAL_HOSTING, value: "FALSE"}
   ```
 - **Locally:** the Jupyter pod holds no S3 write key, and that is deliberate. Dataset
-  writes happen in publish jobs in `geo-workflows` (see data-workflows' AGENTS.md), which
+  writes happen in publish jobs in the `geo-workflows` namespace (see the geo-workflows repo's AGENTS.md), which
   also create buckets and set their public policy and CORS.
 - **Never print credentials.** Do not run `rclone config show` or `rclone config dump`,
   cat an rclone or AWS config, or echo a key. Credentials shown in a chat force key
