@@ -10,7 +10,7 @@ NRP's Armada queue is not a way around the usage policy or preemption. Its defau
 class `armada-default` has value 0, so the usage check applies to every Armada pod after
 30 minutes; only k8s `opportunistic` pods are exempt. Preempted Armada jobs are not
 rescheduled. Armada's value is microslicing (thousands of short units past the indexed-Job
-completion cap) with fair queueing. The full guidance is in boettiger-lab/data-workflows: the
+completion cap) with fair queueing. The full guidance is in SchmidtDSE/geo-workflows: the
 `armada-pipeline` and `pod-preemption` skills and the priority section of its `AGENTS.md`.
 
 ## The 6-hour kill

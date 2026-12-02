@@ -75,7 +75,7 @@ kubectl -n <ns> delete pod <pod>                                        # NO --f
 ```
 
 If the replacement hangs on the same node, exclude it with a `kubernetes.io/hostname NotIn`
-node affinity, as several data-workflows manifests do. Never let a script wait hours on a pod
+node affinity, as several geo-workflows manifests do. Never let a script wait hours on a pod
 that never started: its wait loop should delete any pod still waiting after 5 minutes.
 
 ## Everyday operations
