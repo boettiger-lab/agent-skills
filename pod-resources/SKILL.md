@@ -1,9 +1,13 @@
 ---
 name: pod-resources
-description: Read the CPUs and memory actually available to this container, and know which disk is fast. `nproc` prints 1 here because OMP_NUM_THREADS=1; never use it. Use before sizing any multiprocessing pool, parallel sweep, make -j, large in-memory job or several parallel subagents; before blaming slowness on CPU contention; before I/O-heavy work (clones, builds, downloads, many worktrees), since /home/jovyan is slow JuiceFS and /tmp is fast local disk; and before writing anything that queues or waits on cluster work.
+description: In the lab JupyterHub pod (home is /home/jovyan), read the CPUs and memory actually available to this container, and know which disk is fast. `nproc` prints 1 here because OMP_NUM_THREADS=1; never use it. Use before sizing any multiprocessing pool, parallel sweep, make -j, large in-memory job or several parallel subagents; before blaming slowness on CPU contention; before I/O-heavy work (clones, builds, downloads, many worktrees), since /home/jovyan is slow JuiceFS and /tmp is fast local disk; and before writing anything that queues or waits on cluster work.
 ---
 
 # Sizing parallel work to the container
+
+This describes the lab Jupyter pod: home at `/home/jovyan` on JuiceFS, `OMP_NUM_THREADS=1`.
+On a workstation or the cirrus host itself, home is local disk and the JuiceFS notes do not
+apply; the resource script still works.
 
 The pod's CPU and memory allocations change over time. Never size a job from a remembered number. Query them at the moment you launch.
 

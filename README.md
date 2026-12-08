@@ -23,6 +23,9 @@ hold everywhere, that no single repo would own, and that go stale slowly:
 | `pod-resources` | Real CPUs, memory and fast disk in the Jupyter pod; `nproc` lies. |
 | `jupyter-preview-links` | Links and text Carl's tmux-in-Jupyter terminal can use. |
 
+`pod-resources` and `jupyter-preview-links` describe the lab Jupyter pod (JuiceFS home,
+tmux terminal behind the hub proxy). On a laptop or the cirrus host itself, leave them out.
+
 Where you write for Carl, also install `writing-voice`, `reproducible-reports` and
 `html-figures`.
 
@@ -68,6 +71,10 @@ Clone the whole thing into `~/.claude/skills` only if you genuinely want every
 skill live in every session. Note `git clone` refuses a non-empty target, so on
 a machine that already has skills, move them aside first rather than deleting
 them — and open a PR here for any worth keeping.
+
+An old full clone is worse than none: skills deleted here keep loading there. A March
+2026 clone on the cirrus host still carried `cng-datasets`, whose bare `kubectl apply`
+for NRP would have run against cirrus, the only cluster kubectl reaches on that host.
 
 ### These skills are not the whole configuration
 
@@ -115,7 +122,7 @@ Domain knowledge, copy into the repo it serves:
 
 | Skill | Belongs with |
 |-------|--------------|
-| `nrp-kubernetes` | any repo running jobs or deployments on Nautilus; the lab's practice layered on NRP's official skills (below) |
+| `nrp-kubernetes` | any repo running jobs or deployments on Nautilus (not cirrus: that is `cirrus-armada` in `boettiger-lab/k8s`); the lab's practice layered on NRP's official skills (below) |
 | `nrp-s3` | any repo reading or writing NRP Ceph S3 |
 | `stac-navigation` | `geo-workflows`, `geo-query` |
 | `jupyterhub-user-config` | `k8s`, `nautilus` and the rocker images: per-user hub settings such as git identity |

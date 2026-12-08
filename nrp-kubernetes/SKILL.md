@@ -13,10 +13,11 @@ description: >
   (a destination-side NetworkPolicy opens them), the 2-week Deployment exception list,
   check-usage.py, HAProxy ingress for MCP servers, and NRP's Armada (6-hour kill, login
   from the Jupyter pod). Read it before launching a batch job or when a rollout is
-  denied with "utilization is too low".
+  denied with "utilization is too low". Not for the lab's own cirrus K3s cluster
+  (boettiger-lab/k8s): check which cluster kubectl points at first.
 metadata:
   author: boettiger-lab
-  version: "2.2"
+  version: "2.3"
 ---
 
 # Lab practice on NRP Nautilus
@@ -30,6 +31,24 @@ admins and developers agreed with us.
 |---|---|
 | `references/armada.md` | NRP's Armada queue: the 6-hour kill, logging in from the Jupyter pod, watching events |
 | `references/namespaces.md` | Calls between namespaces and the policies that open them; the Berkeley node |
+
+## Which cluster kubectl points at
+
+The lab also runs its own K3s cluster, cirrus (boettiger-lab/k8s, with its `cirrus-armada`
+skill). The same `kubectl` reaches either one depending on where it runs: in the lab Jupyter
+pod it is NRP, but on the cirrus host its `default` context is cirrus with cluster-admin
+rights. Before any kubectl command, check:
+
+```bash
+kubectl config current-context
+kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'   # NRP: https://67.58.53.148:443
+```
+
+Pass `--context` when more than one is configured. Never run a command meant for NRP
+without `-n <namespace>`: none of NRP's lab namespaces exist on cirrus, so a namespaced
+command fails there instead of landing in cirrus's `default`. Everything in this skill
+(usage policy, opportunistic priority, bad-node deletion, HAProxy, NetworkPolicies) is NRP
+practice and does not carry over to cirrus.
 
 ## Differences from NRP's skill wording
 
@@ -208,6 +227,6 @@ report the taint to Carl rather than tolerating it.
 
 ## Armada on NRP
 
-NRP's Armada (`armadactl -c main`) kills every pod at 6 hours, and the usage policy applies to
+NRP's Armada (`main` in the image's `~/.armadactl.yaml`, and the default context) kills every pod at 6 hours, and the usage policy applies to
 every Armada pod. Read `references/armada.md` before submitting to it or logging in. The lab's
 cirrus Armada is a separate cluster; see the `cirrus-armada` skill in boettiger-lab/k8s.

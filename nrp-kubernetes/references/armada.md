@@ -1,8 +1,10 @@
 # Armada on NRP
 
-This file is about NRP's Armada (`armadactl -c main`, the default context). The lab's own
-Armada on cirrus is a separate cluster with its own rules; use the `cirrus-armada` skill in boettiger-lab/k8s for
-it, and always pass `-c`.
+This file is about NRP's Armada: the default context, named `main` in the config the lab
+Jupyter image ships. A hand-written `~/.armadactl.yaml` may name it differently (`nrp` on
+the cirrus host); the right context is the one whose `armadaUrl` is `armada.nrp-nautilus.io`.
+The lab's own Armada on cirrus is a separate cluster with its own rules; use the
+`cirrus-armada` skill in boettiger-lab/k8s for it, and always pass `-c`.
 
 ## Usage policy and preemption
 
