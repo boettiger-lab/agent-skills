@@ -125,11 +125,14 @@ Domain knowledge, copy into the repo it serves:
 | `nrp-kubernetes` | any repo running jobs or deployments on Nautilus (not cirrus: that is `cirrus-armada` in `boettiger-lab/k8s`); the lab's practice layered on NRP's official skills (below) |
 | `nrp-s3` | any repo reading or writing NRP Ceph S3 |
 | `stac-navigation` | `geo-workflows`, `geo-query` |
+| `glen-ecosystem` | any GLEN app repo, `glen-ops`, and the GLEN library and backend repos: which repo owns a problem and where to file it |
 | `jupyterhub-user-config` | `k8s`, `nautilus` and the rocker images: per-user hub settings such as git identity |
 | `github-rulesets` | wherever branch protection is applied |
 
 Data pipelines (`datasets`, `geo-workflows`) and the app fleet (`glen-ops`) document
 themselves in their own `AGENTS.md` and `.claude/skills/`; this library does not duplicate them.
+`glen-ecosystem` is only the map between those repos and the routing of issues; the detail stays
+in each repo.
 
 Skills that live in the repo they describe:
 
