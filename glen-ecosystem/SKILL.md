@@ -6,10 +6,11 @@ description: >
   problem belongs to. Use before filing, triaging or commenting on an issue about a GLEN map
   app, its data, its chat or its MCP server; when a GLEN app shows a wrong layer, a wrong
   answer, a failed query or a broken chat and you need to know whose bug it is; and when you
-  need the current docs or release of one of these repos.
+  need the current docs or release of one of these repos. Also covers reading the LLM proxy
+  and geo-query logs to find out what happened in a chat.
 metadata:
   author: boettiger-lab
-  version: "1.0"
+  version: "1.1"
 ---
 
 # The GLEN ecosystem and where its issues go
@@ -84,6 +85,61 @@ and link them.
 Two rules geo-query applies that shape where model mistakes go. A wrong answer caused by a
 property of one dataset is fixed in that dataset's STAC (geo-workflows), not in a global
 prompt. A general SQL or H3 pattern goes in geo-query's guidance files.
+
+## Debugging from the logs
+
+To know what happened in a chat, read two logs: the LLM proxy's log, for what the model
+saw and decided, and geo-query's log, for the SQL that ran. The full procedure is in
+open-llm-proxy: [`LOGGING.md`](https://github.com/boettiger-lab/open-llm-proxy/blob/main/LOGGING.md)
+for access and schema, and its `.claude/skills/geo-agent-training` skill for the workflow
+from a log to the layer that needs fixing. geo-query's README documents only the log line
+format. Everything below needs `kubectl` on NRP.
+
+**LLM proxy log.** From an open-llm-proxy checkout, run `./sync-logs.sh`. It copies the
+log bucket to `/tmp/open-llm-proxy-logs/` with the read-only `rustfs-logs-read` key, and
+DuckDB queries then read the local files. Add `LOGS_SECRET_NAMESPACE=schmidtdse` for apps
+in `schmidtdse`, which have their own proxy and bucket. Use these tiers:
+
+- `sessions/**/*.parquet`: one row per turn, request already joined to response. Start here
+  for a finished conversation: filter on `origin` (the app's URL), order by `session_key`,
+  `turn_idx`.
+- `session-rollup/**/*.parquet`: one row per session, with turns, tokens, cost and status.
+  Use it for comparisons across apps or models, and filter `WHERE NOT session_key_synthetic`.
+- `consolidated/**/*.parquet`: every request and response.
+- `YYYY-MM-DD/*.jsonl`: today, before consolidation. For the last minute,
+  `kubectl -n biodiversity logs deployment/open-llm-proxy --since=10m | grep '"origin":"https://<app>…"'`.
+
+Read `user_message_this_turn`, not `user_question`, which repeats the session's first
+message on every turn. The `client` field carries the glen version, so a change in
+behaviour can be matched to a release.
+
+**Never read the logs with the general NRP key** (`aws` Secret, `LOG_S3_KEY`): it can delete
+every bucket. The scoped read key is all that reading needs.
+
+**geo-query log.** Pod stdout only, so it lasts as long as the pod. Each query logs
+`🔍 Executing [<namespace>/<app>]: <sql>` and then
+`⏱️ Query done [<namespace>/<app>] ok|error|time-limit in Ns (waited Ns for a slot)`.
+The app label comes from the `X-Glen-App` header the app's nginx adds.
+
+```bash
+for pod in $(kubectl -n biodiversity get pods -l app=duckdb-mcp -o name); do
+  kubectl -n biodiversity logs "$pod" --since=24h | grep -E '🔍 Executing|⏱️ Query done|SQL Error'
+done
+```
+
+The shared server is `duckdb-mcp` in both `biodiversity` and `schmidtdse`. Apps with
+private data run their own copy (`wyoming-mcp`, `cacao-mcp`, `wallacea-mcp`, …), and its
+log is the one to read for them. `dev-duckdb-mcp` runs geo-query's `main`.
+
+**App nginx log.** A 5xx or 499 on `/api/llm/` or `/api/mcp` is the user's view of a failed
+request: `kubectl -n <ns> logs deployment/<app> -c nginx`. A slow turn can reach the user as
+a 504 while the proxy logs a 200, because the proxy does not stream.
+
+Read the logs in this order. The proxy turn shows which tool was called with which
+arguments. geo-query's line at the same time shows whether the SQL failed, ran out of time
+or waited for a slot. Then use the routing table above: a wrong path or column is a STAC
+fix in geo-workflows, a structurally wrong query is geo-query guidance, and a loop or
+dropped tool call is glen or glen-harness.
 
 ## Before you file
 
