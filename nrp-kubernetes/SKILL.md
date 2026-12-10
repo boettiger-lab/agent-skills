@@ -13,11 +13,13 @@ description: >
   (a destination-side NetworkPolicy opens them), the 2-week Deployment exception list,
   check-usage.py, HAProxy ingress for MCP servers, and NRP's Armada (6-hour kill, login
   from the Jupyter pod). Read it before launching a batch job or when a rollout is
-  denied with "utilization is too low". Not for the lab's own cirrus K3s cluster
+  denied with "utilization is too low", and before putting anything in a ConfigMap or
+  designing where a job keeps its inputs, results, logs or state: Kubernetes objects are
+  not storage. Not for the lab's own cirrus K3s cluster
   (boettiger-lab/k8s): check which cluster kubectl points at first.
 metadata:
   author: boettiger-lab
-  version: "2.3"
+  version: "2.4"
 ---
 
 # Lab practice on NRP Nautilus
@@ -194,6 +196,32 @@ applies, and set `ephemeral-storage` in requests and limits sized to the scratch
 needs. In `geo-workflows` 50Gi is only the LimitRange default, not a cap; node free disk is
 the real ceiling. Indexed Jobs allow at most 200 completions, and NRP asks for no more than
 400 Jobs at once. S3 credentials come from the `aws` and `rclone-config` Secrets (see `nrp-s3`).
+
+## Kubernetes objects are not storage
+
+NRP's rule is in its `nrp` skill and in https://nrp.ai/llms.txt: ConfigMaps hold a few KB of
+settings, Secrets hold credentials, and nothing else goes in any Kubernetes object. Every
+object lives in the etcd database that all namespaces share. Read that rule before you design
+anything that keeps files or state in the cluster, and before you propose a ConfigMap at all.
+The lab has broken it in each of these ways, so check a design against the whole list:
+
+- **Inputs and code for a Job.** STAC files, YAML batches, publish scripts and tarred runners
+  went into one ConfigMap per dataset or run, and nothing deleted them. In December 2026 that
+  added up to 395 ConfigMaps in `geo-workflows` and 83 benchmark runs in `biodiversity`. Put
+  code in a git repository that an init container clones, or in the image. Put inputs and
+  outputs in S3. If a Job truly needs a small ConfigMap, give it an `ownerReference` to that
+  Job so it is deleted with it, and update one object in place instead of naming one per run.
+- **Results and run state.** A watchdog or a sync job must not record its results in a
+  ConfigMap, not even a small one. Prefer to measure the state again on each run from the
+  system itself, as `check-pending-deletes.py` in glen-ops measures held deletions by listing
+  both buckets. If something must be kept, write it to an S3 object.
+- **Logs.** Pod logs vanish within hours here, so a Job that needs its log kept should upload
+  it to S3. Never copy it into a ConfigMap.
+- **App content.** A private app's pages must not ship as a generated ConfigMap. Clone the
+  private repo with a read-only deploy key instead (see `app-auth-patterns`).
+
+Do not split a file across several objects to get under the 1 MiB limit. `kubectl apply`
+also stores a second full copy of each object in an annotation, which doubles the cost.
 
 ## Deployments and the exception list
 
