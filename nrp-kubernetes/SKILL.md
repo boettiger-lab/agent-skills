@@ -200,29 +200,21 @@ the real ceiling. Indexed Jobs allow at most 200 completions, and NRP asks for n
 ## Kubernetes objects are not storage
 
 NRP's rule is in its `nrp` skill and in https://nrp.ai/llms.txt. Every object lives in the
-etcd database that all namespaces share, so a ConfigMap must not stand in for storage when a
-PVC or an S3 object is the natural place for the data. This is not a ban on ConfigMaps. A
-running app or CronJob may keep its configuration and its small current state in one, such as
-an nginx config, a watchdog's open-alert state, or a refresh job's manifests. The owner
-confirmed this on 2026-12-10. One object per app or job, updated in place, is the normal
-pattern.
+etcd database that all namespaces share. ConfigMaps are fine for what they are for: an app's
+configuration and small current state, or the inputs and scripts a Job needs so it runs on the
+cluster without anyone supervising it from a laptop. What is not fine is leaving them behind.
+In December 2026 the lab had 395 stale ConfigMaps in `geo-workflows` and 83 from finished
+benchmark runs in `biodiversity`, none ever deleted.
 
-The lab has misused ConfigMaps in these ways. Check a design against them before you propose
-a new ConfigMap:
-
-- **One object per run or dataset.** STAC files, YAML batches, publish scripts and tarred
-  runners went into a new ConfigMap for each dataset or run, and nothing deleted them. In
-  December 2026 that added up to 395 ConfigMaps in `geo-workflows` and 83 benchmark runs in
-  `biodiversity`. Put code in a git repository that an init container clones, or in the image.
-  Put inputs and outputs in S3. If a Job truly needs a small ConfigMap, give it an
-  `ownerReference` to that Job so it is deleted with it.
-- **Results, history and logs.** These accumulate, and they belong in S3 or on a PVC. Before
-  you store a result at all, ask whether the next run could simply measure it again from the
-  system itself, as `check-pending-deletes.py` in glen-ops measures held deletions by listing
-  both buckets. Pod logs vanish within hours here, so a Job that needs its log kept should
-  upload it to S3.
-- **Bulk content.** A file of hundreds of KB that only grows, such as a private app's pages,
-  is better cloned from git with a read-only deploy key (see `app-auth-patterns`).
+- **A ConfigMap made for a Job must go away with the Job.** Give it an `ownerReference` to
+  that Job, so the Job's `ttlSecondsAfterFinished` deletes both. Creating the Job first and
+  then the ConfigMap with the Job's uid as owner is enough.
+- **An app or CronJob keeps one ConfigMap, updated in place**, not a new one per run or
+  version.
+- **Do not use a ConfigMap as a data store** where S3 or a PVC is the natural place: results
+  or history that accumulate, logs, datasets. Before storing a result at all, ask whether the
+  next run could measure it again from the system, as `check-pending-deletes.py` in glen-ops
+  does by listing both buckets.
 
 Do not split a file across several objects to get under the 1 MiB limit. `kubectl apply`
 also stores a second full copy of each object in an annotation, which doubles the cost.
