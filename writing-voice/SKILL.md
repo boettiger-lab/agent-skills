@@ -77,12 +77,12 @@ an HTML page or a chart spec is still a title.
 
 ## Commas and conjunctions
 
-Carl's objection to the first fire deck (December 2026): "I don't think you have a single use of a comma or a conjunction that is appropriate." The register to avoid is marketing copy. Write as in a methods section or a figure caption.
+Carl's objection to the first fire deck (December 2026): "I don't think you have a single use of a comma or a conjunction that is appropriate." The register to avoid is marketing copy. Write as in a methods section or a figure caption, and read `reference-papers.md` in this directory, which describes his prose from two of his papers.
 
 - **A heading names one topic in one term:** "Disturbance", not "Disturbance and what follows". Use "and" in a heading only for a pair the field itself uses ("Vegetation and fuels", "Background and significance").
 - **No vague coordinated phrases:** "and what follows", "and beyond", "and more", "and why it matters".
 - **No appositive or absolute tails.** A phrase after a comma that comments on the main clause ("four things, all written by …", "…, which is why …", "…, so the map follows the settings") becomes its own sentence or is deleted.
-- **A comma only where grammar requires it.** Prefer two short sentences to one sentence joined by a comma and a conjunction.
+- **Commas and conjunctions carry logic, not decoration.** In his papers they mark contrast, concession, cause, consequence and restatement ("Yet", "By contrast", "Consequently", "In fact, the opposite is true", "Put another way"). A comma that adds color, rhythm or an afterthought is the problem. Do not overcorrect into strings of short declaratives: his sentences argue, and a claim, its qualification and its reason often share one sentence.
 - **List exactly the items there are.** No groups of three for rhythm.
 - **No eyebrow labels or kickers** above slide titles.
 - **Labels on numbers are plain noun phrases:** "Acres burned", "Share of range burned since 1950".
