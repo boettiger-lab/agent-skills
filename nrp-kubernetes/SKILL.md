@@ -15,7 +15,8 @@ description: >
   from the Jupyter pod). Read it before launching a batch job or when a rollout is
   denied with "utilization is too low", and before putting anything in a ConfigMap or
   designing where a job keeps its inputs, results, logs or state: Kubernetes objects are
-  not storage. Not for the lab's own cirrus K3s cluster
+  not storage. Read it before moving data to or from S3 in a pod: inside the cluster,
+  use the internal endpoint. Not for the lab's own cirrus K3s cluster
   (boettiger-lab/k8s): check which cluster kubectl points at first.
 metadata:
   author: boettiger-lab
