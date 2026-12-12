@@ -195,7 +195,23 @@ Start from NRP's `job-cpu.yaml` template, add `priorityClassName: opportunistic`
 applies, and set `ephemeral-storage` in requests and limits sized to the scratch disk the job
 needs. In `geo-workflows` 50Gi is only the LimitRange default, not a cap; node free disk is
 the real ceiling. Indexed Jobs allow at most 200 completions, and NRP asks for no more than
-400 Jobs at once. S3 credentials come from the `aws` and `rclone-config` Secrets (see `nrp-s3`).
+400 Jobs at once.
+
+## Object storage (S3)
+
+The lab's buckets are on NRP's s3-west Ceph storage.
+
+- **Inside the cluster, use the internal endpoint** `http://rook-ceph-rgw-nautiluss3.rook`
+  (plain HTTP, path-style). It reaches the same buckets over the cluster network. The public
+  host `https://s3-west.nrp-nautilus.io` is for clients outside NRP, browsers and public URLs;
+  from a pod it is far slower and throttles parallel requests.
+- **Keys:** pods read `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` from the `aws` Secret by
+  `secretKeyRef`. Never print a key. Public buckets read anonymously.
+- **Large copies:** rclone (provider `Ceph`), not the AWS CLI. Moving data between a PVC and a
+  bucket takes a pod that mounts the PVC.
+
+Endpoint details, DuckDB and GDAL settings, and pitfalls are in the `nrp-s3` skill in this
+repo.
 
 ## Kubernetes objects are not storage
 
