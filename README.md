@@ -22,6 +22,7 @@ hold everywhere, that no single repo would own, and that go stale slowly:
 | `python-env` | Which interpreter and venv to use; never the system Python. |
 | `pod-resources` | Real CPUs, memory and fast disk in the Jupyter pod; `nproc` lies. |
 | `jupyter-preview-links` | Links and text Carl's tmux-in-Jupyter terminal can use. |
+| `repo-peers` | Each Claude session works only in its own repo; other repos' changes go to their peer or an issue. |
 
 `pod-resources` and `jupyter-preview-links` describe the lab Jupyter pod (JuiceFS home,
 tmux terminal behind the hub proxy). On a laptop or the cirrus host itself, leave them out.
@@ -62,7 +63,7 @@ goes stale in exactly the way the code does not.
 mkdir -p ~/.claude/skills
 git clone https://github.com/boettiger-lab/agent-skills /tmp/agent-skills
 for s in disclose-tool-use external-issue-templates stacked-pr-squash-merge \
-         python-env pod-resources jupyter-preview-links; do
+         python-env pod-resources jupyter-preview-links repo-peers; do
   cp -r /tmp/agent-skills/$s ~/.claude/skills/
 done
 ```
@@ -108,7 +109,7 @@ symlink the skills dir, e.g.
 
 Install globally (see the table above):
 `disclose-tool-use`, `external-issue-templates`, `stacked-pr-squash-merge`, `python-env`,
-`pod-resources`, `jupyter-preview-links`.
+`pod-resources`, `jupyter-preview-links`, `repo-peers`.
 
 Carl's writing and figure conventions, install globally where you write for him:
 
