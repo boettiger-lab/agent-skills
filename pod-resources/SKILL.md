@@ -1,6 +1,6 @@
 ---
 name: pod-resources
-description: In the lab JupyterHub pod (home is /home/jovyan), read the CPUs and memory actually available to this container, and know which disk is fast. `nproc` prints 1 here because OMP_NUM_THREADS=1; never use it. Use before sizing any multiprocessing pool, parallel sweep, make -j, large in-memory job or several parallel subagents; before blaming slowness on CPU contention; before I/O-heavy work (clones, builds, downloads, many worktrees), since /home/jovyan is slow JuiceFS and /tmp is fast local disk; and before writing anything that queues or waits on cluster work.
+description: In the lab JupyterHub pod (home is /home/jovyan), read the CPUs and memory actually available to this container, and know which disk is fast. `nproc` prints 1 here because OMP_NUM_THREADS=1; never use it. Use before sizing any multiprocessing pool, parallel sweep, make -j, large in-memory job or several parallel subagents; before blaming slowness on CPU contention; before I/O-heavy work (clones, builds, downloads, many worktrees), since /home/jovyan is slow JuiceFS and /tmp is fast local disk; before writing anything that queues or waits on cluster work; and before running DuckDB, GDAL, geopandas or any other spatial query over the lab's S3 datasets (H3 hex parquet, STAC catalog data) in this pod: those go to the duckdb-geo MCP server.
 ---
 
 # Sizing parallel work to the container
@@ -35,6 +35,15 @@ workers = safe_workers(mb_per_worker=250, headroom_mb=3000)
 - Estimate per-worker memory from one run (peak RSS), then add headroom: other processes share the limit.
 - Exceeding `memory.max` gets the pod OOM-killed, and the limit is shared by every Claude session and kernel in the pod. Re-check before each large launch or before starting several subagents at once. `/sys/fs/cgroup/memory.peak` and the `oom_kill` count in `memory.events` show whether the pod has come close.
 - Never `pkill -f` a pattern that also matches your own shell command line; kill by PID.
+
+## Spatial queries go to the duckdb-geo MCP server
+
+Run queries over the lab's S3 data (H3 hex parquet, GeoParquet, the STAC catalog's datasets) on the duckdb-geo MCP server with `mcp__duckdb-geo__query`. Don't run them in a local DuckDB, GDAL or geopandas process in this pod. This is the same geo-query server GLEN apps use (`duckdb-mcp` on NRP), sized for these joins and close to the data.
+
+- A statewide or national H3 join can take gigabytes, and the pod's memory limit is shared by every session and kernel in it. On 2026-12-10 Carl stopped a local DuckDB test harness that ran a GLEN app's report queries over California, statewide, in the pod.
+- Testing an app's SQL on the server also gives the timings its readers will see.
+- Python or a shell script may still prepare SQL locally, for example filling an app's `{{TOKENS}}`, and send the result to the MCP tool. Only the query runs on the server.
+- Local DuckDB is fine for small files that are already local, or for a query over one known `h0` partition. When in doubt, use the server.
 
 ## Disk: home is JuiceFS, everything else is local
 
