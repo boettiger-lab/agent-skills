@@ -23,6 +23,11 @@ hold everywhere, that no single repo would own, and that go stale slowly:
 | `pod-resources` | Real CPUs, memory and fast disk in the Jupyter pod; `nproc` lies. |
 | `jupyter-preview-links` | Links and text Carl's tmux-in-Jupyter terminal can use. |
 | `repo-peers` | Each Claude session works only in its own repo; other repos' changes go to their peer or an issue. |
+| `cirrus-armada` | Batch jobs on the lab's cirrus Armada queue, and telling cirrus from NRP. Install it wherever jobs are submitted: the lab Jupyter pod and the cirrus host. |
+
+`cirrus-armada` is about using a shared service, so the agents that need it work in other
+repos (the ones submitting jobs), not in boettiger-lab/k8s. It stays thin: the facts live in
+the cluster's published docs, which it links, and it keeps only what an agent needs on top.
 
 `pod-resources` and `jupyter-preview-links` describe the lab Jupyter pod (JuiceFS home,
 tmux terminal behind the hub proxy). On a laptop or the cirrus host itself, leave them out.
@@ -109,7 +114,8 @@ symlink the skills dir, e.g.
 
 Install globally (see the table above):
 `disclose-tool-use`, `external-issue-templates`, `stacked-pr-squash-merge`, `python-env`,
-`pod-resources`, `jupyter-preview-links`, `repo-peers`.
+`pod-resources`, `jupyter-preview-links`, `repo-peers`; `cirrus-armada` where jobs are
+submitted to cirrus.
 
 Carl's writing and figure conventions, install globally where you write for him:
 
@@ -123,7 +129,7 @@ Domain knowledge, copy into the repo it serves:
 
 | Skill | Belongs with |
 |-------|--------------|
-| `nrp-kubernetes` | any repo running jobs or deployments on Nautilus (not cirrus: that is `cirrus-armada` in `boettiger-lab/k8s`); the lab's practice layered on NRP's official skills (below) |
+| `nrp-kubernetes` | any repo running jobs or deployments on Nautilus (not cirrus: that is `cirrus-armada`); the lab's practice layered on NRP's official skills (below) |
 | `nrp-s3` | any repo reading or writing NRP Ceph S3 |
 | `stac-navigation` | `geo-workflows`, `geo-query` |
 | `glen-ecosystem` | any GLEN app repo, `glen-ops`, and the GLEN library and backend repos: which repo owns a problem and where to file it |
@@ -139,7 +145,6 @@ Skills that live in the repo they describe:
 
 | Skill | Repo |
 |-------|------|
-| `cirrus-armada` | `boettiger-lab/k8s` |
 | `app-auth-patterns` | `SchmidtDSE/glen-template` |
 | `github-app-auth` | `boettiger-lab/gh-agent-auth` |
 
