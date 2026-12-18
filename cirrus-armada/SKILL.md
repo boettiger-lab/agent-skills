@@ -1,9 +1,9 @@
 ---
 name: cirrus-armada
-description: Running batch jobs on the lab's cirrus cluster through its Armada queue (armadactl context `cirrus`). Use before submitting, watching or cancelling cirrus Armada jobs, sizing their memory or GPU requests, choosing nodes, or moving data in and out of them, when deciding between cirrus and NRP for a batch job, and whenever it is unclear whether kubectl or armadactl points at cirrus or at NRP Nautilus.
+description: Running batch jobs on the lab's cirrus cluster through its Armada queue (armadactl context `cirrus`). Use before submitting, watching or cancelling cirrus Armada jobs, sizing their memory or GPU requests, choosing an image for GPU work, choosing nodes, or moving data in and out of them, when deciding between cirrus and NRP for a batch job, and whenever it is unclear whether kubectl or armadactl points at cirrus or at NRP Nautilus.
 metadata:
   author: boettiger-lab
-  version: "3.0"
+  version: "3.1"
 ---
 
 # Batch jobs on cirrus Armada
@@ -88,6 +88,30 @@ message about Armada or kubectl.
 - Evicted jobs return to the queue and start over, so long jobs checkpoint to cirrus S3. An
   out-of-memory kill or non-zero exit fails without retry.
 
+## GPU images
+
+- Start GPU jobs from the lab's images in rocker-org/ml rather than installing a GPU stack
+  in each job. `rocker/cuda` has CUDA 13, PyTorch and RAPIDS cuDF, with a user-writable
+  Python venv at `/opt/venv`; `rocker/cuda-spatial` adds the geospatial stack. Their CPU
+  counterparts are `rocker/ml` and `rocker/ml-spatial`. All four are multi-arch, so one image
+  runs on a GB10 and on an RTX node. Pin a digest. The GPU images are about 9 GB, so the
+  first pull on a node takes a while.
+- The images do not include JAX. A job that adds a large package at start (`jax[cuda13]`
+  alone brings several GB of `nvidia-*` wheels) installs it into a venv on its work volume
+  with `pip --no-cache-dir`, and sets `TMPDIR` there. On a GB10 the work volume is ephemeral
+  storage, so request enough: a pod that passes its limit (8Gi when none is set) is evicted,
+  and Armada requeues it until the job set is cancelled. On the cirrus host use the scratch
+  volume (batch-jobs page, "Scratch space"). A framework many jobs need belongs in an image
+  built on these, as in rocker-org/ml's `extend/`.
+- GPU products are selected by `nvidia.com/gpu.product`: `NVIDIA-GB10-SHARED` (arm64),
+  `Quadro-RTX-8000-SHARED` (on the cirrus host) and `NVIDIA-GeForce-RTX-2080`.
+- A GB10 shares its memory with its CPUs. JAX preallocates 75% of GPU memory by default, so
+  set `XLA_PYTHON_CLIENT_PREALLOCATE=false` there.
+- These are workstation and consumer GPUs with low float64 throughput. Code that defaults to
+  double precision may run much faster in float32 where its accuracy allows; measure both.
+- Small models can run slower on a GPU than on one CPU core, because kernel-launch latency
+  dominates. Benchmark against a CPU core before moving work to a GPU.
+
 ## Data and logs
 
 - Pod logs are not retrievable after a job ends. Write every log and result to cirrus S3
@@ -117,6 +141,8 @@ message about Armada or kubectl.
   prefix and parse: `JobSubmittedEvent` has the annotations, `JobRunningEvent` the node,
   `JobFailedEvent` the reason (`OOMKilled` means the memory limit was hit). hexplanner's
   `scripts/armada_status.py` summarizes job sets this way.
+- Cancel with `armadactl -c cirrus cancel job-set cboettig <jobset>` (or `cancel job <id>`).
+  The flag form `cancel --queue ... --jobSet ...` prints nothing and cancels nothing.
 - `get queue-report cboettig` shows the last scheduling round; `get job-report <id>`
   explains why one job is waiting.
 - Check state with one `watch` run when needed, not a polling loop.
