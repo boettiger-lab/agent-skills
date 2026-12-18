@@ -37,8 +37,8 @@ admins and developers agreed with us.
 
 ## Which cluster kubectl points at
 
-The lab also runs its own K3s cluster, cirrus (boettiger-lab/k8s, with its `cirrus-armada`
-skill). The same `kubectl` reaches either one depending on where it runs: in the lab Jupyter
+The lab also runs its own K3s cluster, cirrus (boettiger-lab/k8s; for its
+Armada queue, the `cirrus-armada` skill). The same `kubectl` reaches either one depending on where it runs: in the lab Jupyter
 pod it is NRP, but on the cirrus host its `default` context is cirrus with cluster-admin
 rights. Before any kubectl command, check:
 
@@ -150,7 +150,7 @@ as an incident and fix it at once. The 4-pod cap counts across every namespace w
   limits within 20% of requests. Check them about 30 minutes after launch, and resize or stop
   any pod outside the ranges.
 - Long jobs that cannot meet the usage policy at default priority go to Carl's own machines
-  through the cirrus Armada queue (`armadactl -c cirrus`; see the `cirrus-armada` skill in boettiger-lab/k8s).
+  through the cirrus Armada queue (`armadactl -c cirrus`; see the `cirrus-armada` skill).
 
 ### Checking usage
 
@@ -270,4 +270,4 @@ report the taint to Carl rather than tolerating it.
 
 NRP's Armada (`main` in the image's `~/.armadactl.yaml`, and the default context) kills every pod at 6 hours, and the usage policy applies to
 every Armada pod. Read `references/armada.md` before submitting to it or logging in. The lab's
-cirrus Armada is a separate cluster; see the `cirrus-armada` skill in boettiger-lab/k8s.
+cirrus Armada is a separate cluster; see the `cirrus-armada` skill.
