@@ -14,10 +14,21 @@ Pod specs come from kubectl; use comes from NRP's Prometheus, averaged over the
 last 30 minutes. The portal's own measurement may differ in detail, so treat a
 result near a boundary as a warning.
 
-Usage: check-usage.py [namespace ...]   (default: biodiversity geo-workflows schmidtdse)
-Exit status is 1 when any checked pod is outside the policy.
+Usage:
+  check-usage.py [namespace ...]      running pods (default: every lab namespace)
+  check-usage.py --manifest PATH ...  manifests, before they are applied
+
+--manifest reads a file, a directory of manifests or a kustomize directory and
+lists every workload whose requests NRP would check (above 1 core or 2 GiB).
+A Deployment or StatefulSet there fails: lab services idle most of the time,
+so they use the burst setup (requests within the exemption, limits for
+bursts). Run it before every apply, restart or deploy script.
+
+Exit status is 1 when any checked pod is outside the policy, or any
+Deployment or StatefulSet in a manifest requests more than the exemption.
 """
 import json
+import os
 import subprocess
 import sys
 import urllib.parse
@@ -25,7 +36,7 @@ import urllib.request
 from datetime import datetime, timezone
 
 PROM = "https://prometheus.nrp-nautilus.io/api/v1/query"
-DEFAULT_NAMESPACES = ["biodiversity", "geo-workflows", "schmidtdse"]
+DEFAULT_NAMESPACES = ["biodiversity", "geo-workflows", "schmidtdse", "boettiger-lab", "espm-157"]
 GIB = 1024 ** 3
 GRACE = 4   # NRP's grace before lockout. Not an allowance: the target is zero.
 MIN_AGE_MIN = 30
@@ -75,7 +86,63 @@ def is_jupyterhub(pod):
     return labels.get("component") == "singleuser-server" or labels.get("app") == "jupyterhub"
 
 
+def manifest_objects(path):
+    """Objects in a manifest file or directory, rendered by kubectl without applying."""
+    flag = "-k" if os.path.isfile(os.path.join(path, "kustomization.yaml")) else "-f"
+    res = subprocess.run(["kubectl", "create", "--dry-run=client", "-o", "json", flag, path],
+                         capture_output=True, text=True)
+    if res.returncode != 0:
+        sys.exit(f"cannot read {path}: {res.stderr.strip()}")
+    dec, text, i, out = json.JSONDecoder(), res.stdout, 0, []
+    while i < len(text):
+        if text[i].isspace():
+            i += 1
+            continue
+        obj, i = dec.raw_decode(text, i)
+        out.extend(obj.get("items", [obj]) if obj.get("kind") == "List" else [obj])
+    return out
+
+
+def pod_spec(obj):
+    kind, spec = obj.get("kind"), obj.get("spec", {})
+    if kind == "Pod":
+        return spec
+    if kind == "CronJob":
+        spec = spec.get("jobTemplate", {}).get("spec", {})
+    return spec.get("template", {}).get("spec")
+
+
+def check_manifests(paths):
+    bad = 0
+    for path in paths:
+        for obj in manifest_objects(path):
+            spec = pod_spec(obj)
+            if not spec:
+                continue
+            cpu = sum(cpu_cores(c.get("resources", {}).get("requests", {}).get("cpu", 0))
+                      for c in spec.get("containers", []))
+            mem = sum(mem_bytes(c.get("resources", {}).get("requests", {}).get("memory", 0))
+                      for c in spec.get("containers", []))
+            if cpu <= 1 and mem <= 2 * GIB:
+                continue
+            kind, name = obj["kind"], obj["metadata"]["name"]
+            row = f"{path}: {kind}/{name} requests {cpu:g} cores, {mem / GIB:g}Gi"
+            if kind in ("Deployment", "StatefulSet"):
+                bad += 1
+                print(row + "  FAIL: use requests of at most 1 core and 2Gi, with limits for bursts")
+            elif spec.get("priorityClassName") == "opportunistic":
+                print(row + "  ok: opportunistic, not checked")
+            else:
+                print(row + "  checked by NRP: size requests to measured use, check at 30 min")
+    print(f"Deployments or StatefulSets above the exemption: {bad} (must be 0)")
+    return 1 if bad else 0
+
+
 def main():
+    if sys.argv[1:2] == ["--manifest"]:
+        if not sys.argv[2:]:
+            sys.exit("usage: check-usage.py --manifest PATH ...")
+        return check_manifests(sys.argv[2:])
     namespaces = sys.argv[1:] or DEFAULT_NAMESPACES
     sel = "|".join(namespaces)
     mem_use = prom(f'sum by (namespace, pod) (avg_over_time(container_memory_working_set_bytes{{namespace=~"{sel}",container!=""}}[{WINDOW}]))')
