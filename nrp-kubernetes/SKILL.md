@@ -4,11 +4,16 @@ description: >
   The lab's practice on the NRP (National Research Platform / Nautilus) Kubernetes
   cluster, layered on NRP's official `nrp` and `kubernetes` skills. Use whenever running
   kubectl against NRP (namespaces `biodiversity`, `geo-workflows`, `schmidtdse`,
-  `boettiger-lab`), and read it with NRP's `nrp` skill: where the two differ, this one
-  records what NRP's admins and developers agreed with the lab. #1 safety rule: NEVER
-  force-delete pods. A pod stuck in ContainerCreating or pulling an image for more than
-  ~5 minutes is a bad node: gracefully delete it. Also covers zero pods in violation
-  (the 4-pod cap is not an allowance), burst limits on lab Deployments, when to use
+  `boettiger-lab`, `espm-157`), and read it with NRP's `nrp` skill: where the two differ,
+  this one records what NRP's admins and developers agreed with the lab. Read it BEFORE
+  every `kubectl apply`, `rollout restart` or deploy script that creates pods, in any NRP
+  namespace, including a restart of an unchanged manifest. #1 rule: NEVER create a pod
+  outside NRP's usage policy; one violation is an incident. Lab Deployments use the burst
+  setup (requests at most 1 core and 2 GiB, limits for bursts) and must keep their idle
+  footprint inside that request; check manifests with `check-usage.py --manifest` before
+  applying. NEVER force-delete pods. A pod stuck in ContainerCreating or pulling an image
+  for more than ~5 minutes is a bad node: gracefully delete it. Also covers burst limits
+  and bounded caches on lab Deployments, when to use
   opportunistic priority, GPU-node placement for CPU work, calls between namespaces
   (a destination-side NetworkPolicy opens them), the 2-week Deployment exception list,
   check-usage.py, HAProxy ingress for MCP servers, and NRP's Armada (6-hour kill, login
@@ -20,7 +25,7 @@ description: >
   (boettiger-lab/k8s): check which cluster kubectl points at first.
 metadata:
   author: boettiger-lab
-  version: "2.5"
+  version: "2.6"
 ---
 
 # Lab practice on NRP Nautilus
@@ -34,6 +39,51 @@ admins and developers agreed with us.
 |---|---|
 | `references/armada.md` | NRP's Armada queue: the 6-hour kill, logging in from the Jupyter pod, watching events |
 | `references/namespaces.md` | Calls between namespaces and the policies that open them; the Berkeley node |
+
+## Never create a violation
+
+Any pod outside NRP's usage ranges is a violation, and one violation is an incident to fix at
+once. Never reason about how many violations the account can take: NRP's lock at 4 pods is
+its enforcement point, not an allowance (see Differences, item 1).
+
+Every apply, restart or deploy script creates pods, so check what it will create first,
+even when the manifest is unchanged and already running. A manifest that has been running
+for weeks can already be in violation.
+
+1. **Check the manifest before applying it:**
+   ```bash
+   python3 <this skill's directory>/check-usage.py --manifest <file, dir or kustomize dir>
+   ```
+   It fails on any Deployment or StatefulSet that requests more than 1 core or 2 GiB.
+2. **Lab Deployments use the burst setup,** like our MCP servers: requests of at most 1 core
+   and 2 GiB, which NRP never checks, and limits as high as bursts need. Web apps, tile
+   servers and MCP servers sit idle most of the time, so a request sized for load is a
+   violation whenever traffic is low.
+3. **The idle footprint must fit inside the request.** A pod that idles at 10 GiB on a 2 GiB
+   request is not a burst setup; it holds five times its request around the clock. Memory
+   that grows with traffic and stays is usually a cache sized as a percentage or left at a
+   large default, per worker process. Give each cache a fixed size so the total stays under
+   the request (see Bounded caches below).
+4. **Do not size requests to a warm footprint instead.** A pod freshly restarted uses a
+   fraction of its warm memory, and falls under the 20% floor until traffic fills it.
+5. **After deploying,** run `check-usage.py` on that namespace once the pods are 30 minutes
+   old, and report any pod outside the ranges as an incident.
+
+### Bounded caches
+
+On 2026-12-22, TiTiler and titiler-stacapi in `espm-157` requested 6 cores and 24 GiB, and
+2 cores and 4 GiB. Both idled at 0.01 cores, and titiler-stacapi sat at 10.8 GiB. Each of 4
+uvicorn workers had a GDAL block cache of `GDAL_CACHEMAX=5%` (a share of memory, not a size)
+and a 256 MiB `CPL_VSIL_CURL_CACHE_SIZE`. With `GDAL_CACHEMAX=128` (MB) and a 64 MiB range
+cache per worker, TiTiler peaked at 1.1 GiB under 10,000 tiles per pod and settled below
+1 GiB, within a 2 GiB request. For any service with caches:
+
+- Set every cache to a fixed size, and multiply by the number of worker processes.
+- Load-test before relying on it: send varied requests straight to the pods (not through a
+  front cache) and watch memory level off, reading `anon` in
+  `/sys/fs/cgroup/memory.stat` inside the pod.
+- If memory keeps creeping after the caches are full, recycle workers by request count
+  (for example uvicorn's `--limit-max-requests`).
 
 ## Which cluster kubectl points at
 
@@ -64,7 +114,8 @@ must be within 20% of its request. That rule is aimed at Jobs, and our Jobs foll
 (Gatekeeper warns on the ratio only for Jobs). Our MCP servers and web apps are
 Deployments that sit mostly idle and burst on demand. NRP's admins told the lab to give
 them small requests and higher limits rather than reserve resources they rarely use.
-Keep that pattern on lab Deployments, with requests within the small-pod exemption.
+Keep that pattern on lab Deployments, with requests within the small-pod exemption and an
+idle footprint that fits inside them (see Never create a violation).
 
 **3. Opportunistic priority for large CPU jobs.** NRP's skill mentions
 `priorityClassName: opportunistic` only for reaching quota-gated GPUs. NRP's developers
@@ -102,8 +153,9 @@ that never started: its wait loop should delete any pod still waiting after 5 mi
 
 ## Everyday operations
 
-- **Always pass `-n <namespace>`.** Our apps live in `biodiversity`, and in `schmidtdse`
-  for some SchmidtDSE apps. Nothing is in `default`.
+- **Always pass `-n <namespace>`.** Our apps live in `biodiversity`, in `schmidtdse` for
+  some SchmidtDSE apps, and in `espm-157` for the TiTiler tile servers and the class
+  JupyterHub. Nothing is in `default`.
 - **Deployment name differs from repo name.** Check with `kubectl get deploy -n <ns>`. The
   geo-agent template deploys as `padus`, and biodiversity as `biodiversity-maplibre`.
 - **Apply ConfigMaps before restarting.** `rollout restart` uses whatever is already in the
@@ -132,9 +184,10 @@ the time. Do not raise them above either threshold.
 **Never checked:** opportunistic (negative-priority) pods, JupyterHub pods, and pods younger
 than 30 minutes. This is how the portal behaves; NRP's policy page does not list it.
 
-**Zero pods outside the policy, at all times** (see Differences, item 1). Treat any violation
-as an incident and fix it at once. The 4-pod cap counts across every namespace we use.
-- Past the cap, the admission webhook `deployment.nrp-nautilus.io` denies every Deployment
+**Zero pods outside the policy, at all times** (see Never create a violation). Treat any
+violation as an incident and fix it at once. NRP counts violations across every namespace
+we use.
+- Past 4 violations, the admission webhook `deployment.nrp-nautilus.io` denies every Deployment
   change on the account, including restarts of small exempt apps, with "Your pods resources
   utilization is too low for account …". The cause is almost always a batch job in another
   namespace, not the app being restarted.
@@ -156,15 +209,18 @@ as an incident and fix it at once. The 4-pod cap counts across every namespace w
 
 `check-usage.py` in this skill's directory lists every pod the portal would check and flags
 those outside the ranges, using NRP's Prometheus averaged over 30 minutes. It exits 1 when
-any checked pod is outside the policy:
+any checked pod is outside the policy. With `--manifest` it reads manifests instead, before
+they are applied:
 
 ```bash
-python3 <this skill's directory>/check-usage.py                    # biodiversity geo-workflows schmidtdse
-python3 <this skill's directory>/check-usage.py geo-workflows      # one namespace
+python3 <this skill's directory>/check-usage.py                    # every lab namespace
+python3 <this skill's directory>/check-usage.py espm-157           # one namespace
+python3 <this skill's directory>/check-usage.py --manifest k8s/    # before applying
 ```
 
-Run it about 30 minutes after launching a large default-priority job, before a rollout if
-anything large is running, and whenever the webhook denies a Deployment change. Per-user
+Run `--manifest` before every apply, restart or deploy script. Run the pod check 30 minutes
+after any deploy or large default-priority job, before a rollout if anything large is
+running, and whenever the webhook denies a Deployment change. Per-user
 status is at https://nrp.ai/userinfo/.
 
 ## GPU nodes for CPU work
