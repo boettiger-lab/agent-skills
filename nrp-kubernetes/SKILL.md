@@ -154,8 +154,8 @@ that never started: its wait loop should delete any pod still waiting after 5 mi
 ## Everyday operations
 
 - **Always pass `-n <namespace>`.** Our apps live in `biodiversity`, in `schmidtdse` for
-  some SchmidtDSE apps, and in `espm-157` for the TiTiler tile servers and the class
-  JupyterHub. Nothing is in `default`.
+  some SchmidtDSE apps and the TiTiler tile servers (SchmidtDSE/titiler-nrp), and in
+  `espm-157` for the class JupyterHub. Nothing is in `default`.
 - **Deployment name differs from repo name.** Check with `kubectl get deploy -n <ns>`. The
   geo-agent template deploys as `padus`, and biodiversity as `biodiversity-maplibre`.
 - **Apply ConfigMaps before restarting.** `rollout restart` uses whatever is already in the
