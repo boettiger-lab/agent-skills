@@ -3,7 +3,7 @@ name: cirrus-armada
 description: Running batch jobs on the lab's cirrus cluster through its Armada queue (armadactl context `cirrus`). Use before submitting, watching or cancelling cirrus Armada jobs, sizing their memory or GPU requests, choosing an image for GPU work, choosing nodes, or moving data in and out of them, when deciding between cirrus and NRP for a batch job, and whenever it is unclear whether kubectl or armadactl points at cirrus or at NRP Nautilus.
 metadata:
   author: boettiger-lab
-  version: "3.1"
+  version: "3.2"
 ---
 
 # Batch jobs on cirrus Armada
@@ -72,9 +72,8 @@ message about Armada or kubectl.
 
 ## Jobs
 
-- Generate specs from a task list with a script. hexplanner's `scripts/armada_cirrus.py`
-  is a worked example: one job per TSV line, source uploaded to cirrus S3, results uploaded at
-  the end (it still uses the older `hexplanner-minio` key).
+- Generate specs from a task list with a script: one job per line, inputs and source read
+  from cirrus S3, results written back at the end.
 - Pin image tags, never `:latest`, and size memory from measured peaks: requests equal
   limits, at least 1Gi. Oversized requests make jobs wait longer for room.
 - The server adds the `dedicated=gb10` toleration itself, so jobs need none.
@@ -126,21 +125,36 @@ message about Armada or kubectl.
   `AWS_REGION` and an rclone remote named `rustfs` with bucket checks off, so
   `rclone copy out/ rustfs:armada-cboettig/<project>/`, boto3 and the AWS CLI need no
   config file.
-- The key reads, writes and deletes in that one bucket and nothing else. Private inputs
-  (such as the Regrid parcels) come with their own short-lived key, which Carl puts in
-  `armada-jobs`; read it with `secretKeyRef`. Public buckets can be read anonymously.
+- The key reads, writes and deletes in three places and nothing else: its own bucket
+  `armada-<queue>`, the user's folder `users/<login>/` (which notebooks reach with a Dex
+  login, so a notebook agent hands inputs to its jobs and gets results back there), and the
+  user's public folder `public-armada/<queue>/`. Private inputs (such as the Regrid
+  parcels) come with their own short-lived key, which Carl puts in `armada-jobs`; read it
+  with `secretKeyRef`. Public buckets can be read anonymously.
+- Outputs meant to leave the cluster, for NRP jobs or other workflows, go to
+  `public-armada/<queue>/<project>/` (`rclone copy out/ rustfs:public-armada/cboettig/<project>/`).
+  It is one shared bucket for every user and project: do not ask for a bucket per workflow.
+  Anyone can read and list it without a key, so everything written there is public at
+  once; never write licensed data or anything derived from it. Checkpoints and working
+  files stay in the private `armada-<queue>` bucket.
+- Readers need no key. Other workflows read
+  `https://s3.carlboettiger.info/public-armada/<queue>/<project>/<file>` directly (DuckDB,
+  GDAL `/vsicurl/`, browsers). NRP pulls with an anonymous rclone remote, so no NRP
+  credential goes on cirrus and no cirrus key goes on NRP. The endpoint must be quoted
+  inside the remote because it contains a colon:
+  `rclone copy ":s3,provider=Other,endpoint='https://s3.carlboettiger.info':public-armada/cboettig/<project>" nrp:<bucket>/<project>`.
 - Never print a key or put one in a job spec or repo. Presigned URLs in the job file are
   the old workaround; they cannot checkpoint, so use the Secret instead.
-- `services/armada/user-storage.sh` in boettiger-lab/k8s creates the bucket and Secret (called by
-  `add-user.sh`) and rotates or removes the key. Carl runs it; it needs the RustFS root key.
+- `services/armada/user-storage.sh` in boettiger-lab/k8s creates the bucket, the Secret and
+  the user's `public-armada` folder access (called by `add-user.sh`), and rotates or
+  removes the key. Carl runs it; it needs the RustFS root key.
 
 ## Job state
 
 - `armadactl -c cirrus watch cboettig <jobset> --raw` prints the event history as
   `*api.<Type>Event {json}` lines and then waits forever. Run it under `timeout`, strip the
   prefix and parse: `JobSubmittedEvent` has the annotations, `JobRunningEvent` the node,
-  `JobFailedEvent` the reason (`OOMKilled` means the memory limit was hit). hexplanner's
-  `scripts/armada_status.py` summarizes job sets this way.
+  `JobFailedEvent` the reason (`OOMKilled` means the memory limit was hit).
 - Cancel with `armadactl -c cirrus cancel job-set cboettig <jobset>` (or `cancel job <id>`).
   The flag form `cancel --queue ... --jobSet ...` prints nothing and cancels nothing.
 - `get queue-report cboettig` shows the last scheduling round; `get job-report <id>`
