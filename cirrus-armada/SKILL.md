@@ -70,6 +70,25 @@ message about Armada or kubectl.
   `kubectl -n jupyter exec -i jupyter-cboettig -c notebook -- sh -c 'cat > /tmp/job.yaml && armadactl -c cirrus submit /tmp/job.yaml' < job.yaml`
 - Problems with the cluster itself go to Carl or his armada agent. Do not work around them.
 
+## Memory per node
+
+A job runs on one node, so its memory request has to fit in what the other pods there have
+not requested. A Jupyter session has no kubectl on cirrus to look this up. Measured
+2026-12-28:
+
+| Node | Allocatable | Largest request that fits |
+|---|---|---|
+| `thelio` | 60.7 GiB | 59Gi, with only system pods running |
+| `cirrus` | 251.5 GiB | about 152Gi on that day; varies with notebooks and services |
+| `nimbus`, `nimbus2`, `nimbus3`, `nimbus4` (GB10) | 109.6 GiB each | 108Gi, only when idle (no model or notebook) |
+
+- On cirrus, plan for at most 128Gi. Notebooks and services claim memory there first, and a
+  notebook that needs the room evicts the job. Kubernetes reserves no memory for the host
+  or the control plane on cirrus, so do not size a job to fill it.
+- A model requests 108Gi, nearly all of a GB10, so no job fits beside one. Check with Carl
+  before planning work that needs an idle GB10. Its GPU uses the same memory as its CPUs.
+- A request larger than the free memory waits in the queue; it does not displace anything.
+
 ## Jobs
 
 - Generate specs from a task list with a script: one job per line, inputs and source read
