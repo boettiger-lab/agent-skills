@@ -25,7 +25,7 @@ description: >
   (boettiger-lab/k8s): check which cluster kubectl points at first.
 metadata:
   author: boettiger-lab
-  version: "2.6"
+  version: "2.7"
 ---
 
 # Lab practice on NRP Nautilus
@@ -284,6 +284,14 @@ benchmark runs in `biodiversity`, none ever deleted.
   then the ConfigMap with the Job's uid as owner is enough.
 - **An app or CronJob keeps one ConfigMap, updated in place**, not a new one per run or
   version.
+- **A ConfigMap added to a Deployment as a stopgap is deleted in the same step that takes
+  it out of the Deployment,** for example a ConfigMap mounting a patched file until a new
+  image is built. When you create one, label it with the app it belongs to, and record what
+  removes it and when somewhere the next session will see (an issue or the session's
+  notes). Removing the mount does not delete the ConfigMap; delete it as well.
+- **After any rollout or finished Job, list what is left:** `kubectl -n <ns> get cm` and
+  delete every ConfigMap you created that nothing uses any more. A ConfigMap no pod mounts
+  and no Job owns is stale.
 - **Do not use a ConfigMap as a data store** where S3 or a PVC is the natural place: results
   or history that accumulate, logs, datasets. Before storing a result at all, ask whether the
   next run could measure it again from the system, as `check-pending-deletes.py` in glen-ops
